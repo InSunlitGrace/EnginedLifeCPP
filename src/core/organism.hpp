@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "core/brain.hpp"
 #include "core/cells.hpp"
 #include "core/directions.hpp"
 
@@ -13,8 +14,12 @@ struct BodyCell{
     Direction direction=Direction::up; // only eyes use it
     int16_t c=0;
     int16_t r=0;
+    int wear=0; // armor: damage taken. drill: damage dealt
+    int cooldown=0; // parasite, drill and regrower
 
     Offset local() const{return {c,r};}
+    // the same cell as new, for offspring and regrowth
+    BodyCell fresh() const{return {type,direction,c,r};}
 };
 
 // the body plan (reference/src/Organism/Anatomy.js). cell order matters: it is the update order
@@ -23,6 +28,8 @@ public:
     void clear();
 
     const std::vector<BodyCell>& cells() const{return cells_;}
+    // for changing a cell's counters. do not change its type or position
+    BodyCell& cell(int i){return cells_[i];}
     int size() const{return static_cast<int>(cells_.size());}
     bool isProducer() const{return is_producer_;}
     bool isMover() const{return is_mover_;}
@@ -39,14 +46,9 @@ public:
     void add(CellType type,Offset at,Direction direction=Direction::up){
         add({type,direction,static_cast<int16_t>(at.c),static_cast<int16_t>(at.r)});
     }
-    // with random values, like addRandomizedCell
-    void addRandomized(CellType type,Offset at,Rng& rng);
     // false only when refusing to remove the centre cell
     bool remove(Offset at,bool allow_center=false);
-    void replaceRandomized(CellType type,Offset at,Rng& rng){
-        remove(at,true);
-        addRandomized(type,at,rng);
-    }
+    void removeIndex(int i);
     const BodyCell& randomCell(Rng& rng) const{return cells_[rng.below(size())];}
 
 private:
@@ -76,13 +78,18 @@ struct Organism{
     bool living=true;
     uint32_t species=0;
     Anatomy anatomy;
+    std::vector<BodyCell> lost; // cells that broke off and can be regrown
+    Brain brain;
 
     // back to a newly made organism, keeping the body's memory for reuse
     void reset(bool rotation_enabled);
-    // body and traits copied from the parent
+    // body, traits and (for sighted movers) brain copied from the parent
     void inherit(const Organism& parent);
+    // adds a cell with random values. the first eye also randomizes the brain
+    void addRandomized(CellType type,Offset at,Rng& rng);
 
-    int bodySize() const{return anatomy.size();}
+    // size of the complete body, so losing cells does not change lifespan or cost
+    int bodySize() const{return anatomy.size()+static_cast<int>(lost.size());}
 };
 
 }

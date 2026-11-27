@@ -22,8 +22,11 @@ public:
     void reset(bool reset_life=true,bool clear_walls=false);
     void originOfLife();
 
-    // copies a prototype into the world as a new species. false if it does not fit
+    // puts a copy of a prototype's body into the world at its position, as a new species.
+    // false if it does not fit
     bool spawn(const Organism& prototype);
+    // up to count random creatures at random places, replacing nothing
+    void spawnRandom(int count);
 
     const Grid& grid() const{return grid_;}
     Hyperparams& params(){return params_;}
@@ -75,10 +78,34 @@ private:
     bool attemptRotate(uint32_t id);
     int foodNeeded(const Organism& org) const;
 
-    // behaviours.cpp
-    void act(uint32_t id,const BodyCell& cell);
-    void eat(Organism& org,int c,int r);
-    void produce(const Organism& org,int c,int r);
+    void harm(uint32_t id);
+    void loseCell(uint32_t id,int index);
+    bool regrowCell(uint32_t id);
+    // writes body indices to the grid again after the body changed
+    void reindex(uint32_t id);
+
+    // behaviours.cpp. act returns true if the cell broke off its own body
+    bool act(uint32_t id,int index);
+    void eat(Organism& org,Offset at);
+    void produce(const Organism& org,Offset at);
+    void look(uint32_t id,Offset at,Direction facing);
+    bool decide(uint32_t id);
+    void kill(uint32_t id,Offset at);
+    void scavenge(Organism& org,Offset at);
+    bool steal(uint32_t id,Offset at);
+    void transport(uint32_t id,Offset at);
+    bool share(uint32_t id,uint32_t other);
+    bool drill(uint32_t id,int index,Offset at);
+    void explode(uint32_t id,Offset at);
+    void destroyFood(Offset at);
+    // a living organism other than id occupying this square, or kNoOwner
+    uint32_t otherAt(size_t i,uint32_t id) const{
+        const uint32_t owner=grid_.owner(i);
+        return owner!=id&&owner!=kNoOwner&&pool_[owner].living?owner:kNoOwner;
+    }
+    bool kin(uint32_t a,uint32_t b) const{
+        return params_.kinRecognition&&pool_[a].species==pool_[b].species;
+    }
 
     Grid grid_;
     Hyperparams params_;

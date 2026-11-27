@@ -41,3 +41,16 @@ C++ run: `tools/jsref/bench.sh "build/release/src/cli/le_cli run"`.
 | no mutation | 500x500 | 1 | 10000 | 75 | 2337 | 26811 | 11.5x |
 | no mutation | 500x500 | 2 | 10000 | 67 | 2779 | 26987 | 9.7x |
 | no mutation | 500x500 | 3 | 10000 | 29 | 3109 | 26411 | 8.5x |
+
+## After Part 5: all cell types, default settings
+Same machine, no speed pass yet. Each pair ended with the same population.
+The mouth, producer and mover cases run about 15% slower in C++ than after Part 2 (larger body cells and more per-organism work), to be addressed in Part 8.
+
+| Grid | Seed | Ticks | Organisms at end | JS ticks/s | C++ ticks/s | Speed-up |
+|---|---|---|---|---|---|---|
+| 200x200 | 1 | 10000 | 586 | 1687 | 15277 | 9.1x |
+| 500x500 | 1 | 5000 | 5725 | 484 | 6592 | 13.6x |
+| 200x200 | 2 | 10000 | 840 | 1431 | 15524 | 10.8x |
+| 500x500 | 2 | 5000 | 3258 | 716 | 8612 | 12.0x |
+| 200x200 | 3 | 10000 | 661 | 926 | 14064 | 15.2x |
+| 500x500 | 3 | 5000 | 2439 | 1018 | 11705 | 11.5x |

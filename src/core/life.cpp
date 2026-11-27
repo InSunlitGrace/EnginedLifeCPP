@@ -18,16 +18,26 @@ bool World::update(uint32_t id){
     }
     if(org.food_collected>=foodNeeded(org))
         reproduce(id);
-    for(const auto& cell:org.anatomy.cells()){
-        act(id,cell);
+    // only the cells present now take a turn. a cell can break itself off (drill) or
+    // append one (regrower), and nothing else changes this body during its own turn
+    for(int i=0,count=org.anatomy.size();i<count;){
+        const bool broke=act(id,i);
         if(!org.living)
             return false;
+        if(broke)
+            count--;
+        else
+            i++;
     }
 
-    if(org.anatomy.isMover()){
+    if(!org.anatomy.isMover())
+        org.brain.observations.clear();
+    else{
         org.move_count++;
-        const bool changed_direction=false; // the brain decides here from Part 3
-        if(org.ignore_brain_for>0)
+        bool changed_direction=false;
+        if(org.ignore_brain_for==0)
+            changed_direction=decide(id);
+        else
             org.ignore_brain_for--;
         const bool moved=attemptMove(id);
         if((org.move_count>org.move_range&&!changed_direction)||!moved){
@@ -57,13 +67,15 @@ void World::reproduce(uint32_t id){
         child.mutability++;
     else
         child.mutability=std::max(child.mutability-1,1);
-    if(params_.mutationZonesEnabled)
+    // the centre can only be outside the grid if that cell broke off
+    if(params_.mutationZonesEnabled&&grid_.inBounds(parent.c,parent.r))
         mutation_chance*=grid_.mutation(grid_.index(parent.c,parent.r));
 
     bool mutated=false;
     if(rng_.next()*100<=mutation_chance){
         if(child.anatomy.isMover()&&rng_.next()*100<=10){
-            // brains of sighted organisms mutate here from Part 3
+            if(child.anatomy.hasEyes())
+                child.brain.mutate(rng_,types_);
             child.move_range=std::max(child.move_range+rng_.below(4)-2,1);
         }
         else
@@ -103,13 +115,14 @@ bool World::mutate(Organism& org){
         const Offset at{branch.c+growth.c,branch.r+growth.r};
         if(body.canAddCellAt(at)){
             added=true;
-            body.addRandomized(type,at,rng_);
+            org.addRandomized(type,at,rng_);
         }
     }
     if(chance(params_.changeProb)){
         const Offset at=body.randomCell(rng_).local();
         const CellType type=types_.randomLiving(rng_);
-        body.replaceRandomized(type,at,rng_);
+        body.remove(at,true);
+        org.addRandomized(type,at,rng_);
         changed=true;
     }
     if(chance(params_.removeProb)){
@@ -125,12 +138,89 @@ void World::die(uint32_t id){
     Organism& org=pool_[id];
     if(!org.living)
         return;
-    org.living=false;
+    org.living=false; // first, so chain explosions cannot kill it twice
+    int others=0;
+    for(const auto& cell:org.anatomy.cells())
+        others+=cell.type!=CellType::kamikaze;
+    const bool can_explode=org.food_collected>=others;
     for(const auto& cell:org.anatomy.cells()){
         const Offset at=rotate(cell.local(),org.rotation);
         changeCell(org.c+at.c,org.r+at.r,CellType::food);
     }
     species_.removeMember(org.species);
+    if(!can_explode)
+        return;
+    // every blast does its damage before any food is destroyed
+    for(const bool damage:{true,false}){
+        for(const auto& cell:org.anatomy.cells()){
+            if(cell.type!=CellType::kamikaze)
+                continue;
+            const Offset turned=rotate(cell.local(),org.rotation);
+            const Offset at{org.c+turned.c,org.r+turned.r};
+            if(damage)
+                explode(id,at);
+            else
+                destroyFood(at);
+        }
+    }
+}
+
+void World::harm(uint32_t id){
+    Organism& org=pool_[id];
+    org.damage++;
+    if(org.damage>=org.bodySize()||params_.instaKill)
+        die(id);
+}
+
+void World::loseCell(uint32_t id,int index){
+    Organism& org=pool_[id];
+    const BodyCell cell=org.anatomy.cells()[index];
+    const Offset at=rotate(cell.local(),org.rotation);
+    const int c=org.c+at.c;
+    const int r=org.r+at.r;
+    org.anatomy.removeIndex(index);
+    org.lost.push_back(cell);
+    // a dead organism owns nothing on the grid
+    if(grid_.inBounds(c,r)&&grid_.owner(grid_.index(c,r))==id){
+        changeCell(c,r,CellType::empty);
+        reindex(id);
+    }
+    if(org.anatomy.size()==0)
+        die(id);
+}
+
+// rebuilds the first lost cell whose square is free
+bool World::regrowCell(uint32_t id){
+    Organism& org=pool_[id];
+    for(size_t n=0;n<org.lost.size();n++){
+        const BodyCell cell=org.lost[n].fresh();
+        const Offset at=rotate(cell.local(),org.rotation);
+        const int c=org.c+at.c;
+        const int r=org.r+at.r;
+        if(!grid_.inBounds(c,r))
+            continue;
+        const CellType there=grid_.type(grid_.index(c,r));
+        if(there!=CellType::empty&&there!=CellType::food)
+            continue;
+        org.anatomy.add(cell);
+        org.lost.erase(org.lost.begin()+n);
+        changeCell(c,r,cell.type,id,static_cast<uint16_t>(org.anatomy.size()-1));
+        return true;
+    }
+    return false;
+}
+
+void World::reindex(uint32_t id){
+    const Organism& org=pool_[id];
+    const auto& cells=org.anatomy.cells();
+    for(size_t i=0;i<cells.size();i++){
+        const Offset at=rotate(cells[i].local(),org.rotation);
+        if(!grid_.inBounds(org.c+at.c,org.r+at.r))
+            continue;
+        const size_t square=grid_.index(org.c+at.c,org.r+at.r);
+        if(grid_.owner(square)==id)
+            grid_.set(square,cells[i].type,id,static_cast<uint16_t>(i));
+    }
 }
 
 void World::draw(uint32_t id){

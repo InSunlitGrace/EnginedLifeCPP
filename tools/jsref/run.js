@@ -10,6 +10,7 @@ const HELP=`usage: node run.js [options]
   --no-mutation     global mutability 0
   --types a,b,c     only these living cell types
   --set name=value  change a hyperparameter (value is read as JSON), repeatable
+  --random-orgs N   start with N random creatures instead of the usual one
   --bench           print only the speed`;
 
 const options={seed:1,cols:200,rows:200,ticks:1000,every:100,set:[]};
@@ -32,6 +33,7 @@ while(args.length){
     else if(arg==='--no-mutation')options.set.push('useGlobalMutability=true','globalMutability=0');
     else if(arg==='--types')options.types=value().split(',');
     else if(arg==='--set')options.set.push(value());
+    else if(arg==='--random-orgs')options.random_orgs=integer(0);
     else if(arg==='--bench')options.bench=true;
     else fail('unknown option '+arg);
 }
@@ -64,7 +66,22 @@ Random.next=()=>{draws++;return stream();};
 //cell size 1, so the stub renderer's size gives the grid size
 const env=new WorldEnvironment(1);
 env.resizeGridColRow(1,options.cols,options.rows);
-Random.run(()=>env.OriginOfLife());
+const Organism=load('Organism/Organism');
+const Generator=load('Organism/RandomOrganismGenerator');
+//the same steps as World::spawnRandom
+function spawnRandom(count){
+    for(let n=0;n<count;n++){
+        const prototype=Generator.generate(env);
+        const col=Math.floor(8+Math.random()*(env.grid_map.cols-16));
+        const row=Math.floor(8+Math.random()*(env.grid_map.rows-16));
+        const org=new Organism(col,row,env,prototype);
+        if(org.isClear(col,row)){
+            env.addOrganism(org);
+            FossilRecord.addSpecies(org,null);
+        }
+    }
+}
+Random.run(()=>options.random_orgs?spawnRandom(options.random_orgs):env.OriginOfLife());
 
 const report=()=>console.log(
     `tick ${env.total_ticks} orgs ${env.organisms.length} grid ${gridHash(env.grid_map)} life ${organismHash(env)} `+

@@ -7,9 +7,6 @@
 namespace le::cli{
 namespace{
 
-// living types whose behaviour has been ported. later parts add to this
-constexpr CellType kPorted[]={CellType::mouth,CellType::producer,CellType::mover};
-
 bool boolean(std::string_view text){
     if(text=="true")
         return true;
@@ -40,6 +37,23 @@ void set(Hyperparams& p,std::string_view pair){
     else if(name=="moversCanProduce")p.moversCanProduce=boolean(value);
     else if(name=="extraMoverFoodCost")p.extraMoverFoodCost=number<int>(value);
     else if(name=="maxOrganisms")p.maxOrganisms=number<int>(value);
+    else if(name=="healProb")p.healProb=number<double>(value);
+    else if(name=="scavengeProb")p.scavengeProb=number<double>(value);
+    else if(name=="parasiteStealPercent")p.parasiteStealPercent=number<int>(value);
+    else if(name=="parasiteCooldown")p.parasiteCooldown=number<int>(value);
+    else if(name=="kamikazeRange")p.kamikazeRange=number<int>(value);
+    else if(name=="armorDurability")p.armorDurability=number<int>(value);
+    else if(name=="drillDamage")p.drillDamage=number<int>(value);
+    else if(name=="drillInterval")p.drillInterval=number<int>(value);
+    else if(name=="drillBreakDamage")p.drillBreakDamage=number<int>(value);
+    else if(name=="regrowCost")p.regrowCost=number<int>(value);
+    else if(name=="regrowInterval")p.regrowInterval=number<int>(value);
+    else if(name=="transportAgeGap")p.transportAgeGap=number<int>(value);
+    else if(name=="transportAmount")p.transportAmount=number<int>(value);
+    else if(name=="lookRange")p.lookRange=number<int>(value);
+    else if(name=="kinRecognition")p.kinRecognition=boolean(value);
+    else if(name=="instaKill")p.instaKill=boolean(value);
+    else if(name=="seeThroughSelf")p.seeThroughSelf=boolean(value);
     else throw std::invalid_argument("unknown or not yet ported setting: "+std::string(name));
 }
 
@@ -68,7 +82,7 @@ void report(const World& world){
 
 int run(const Args& args){
     uint32_t seed=1;
-    int cols=200,rows=200,ticks=1000,every=100;
+    int cols=200,rows=200,ticks=1000,every=100,random_orgs=0;
     bool bench=false;
     Hyperparams params;
     TypeLists types;
@@ -91,26 +105,18 @@ int run(const Args& args){
         }
         else if(arg=="--types")types.restrictTo(parseTypes(value()));
         else if(arg=="--set")set(params,value());
+        else if(arg=="--random-orgs")random_orgs=number<int>(value());
         else if(arg=="--bench")bench=true;
         else throw std::invalid_argument("unknown option "+std::string(arg));
     }
     if(ticks<0||every<1)
         throw std::invalid_argument("--ticks must be at least 0 and --every at least 1");
 
-    const bool can_mutate=!params.useGlobalMutability||params.globalMutability>0;
-    if(can_mutate){
-        for(int i=0;i<types.livingCount();i++){
-            bool ported=false;
-            for(const CellType type:kPorted)
-                ported|=types.living(i)==type;
-            if(!ported)
-                throw std::invalid_argument("only mouth, producer and mover are ported: "
-                    "use --types mouth,producer,mover or --no-mutation");
-        }
-    }
-
     World world(cols,rows,seed,params,types);
-    world.originOfLife();
+    if(random_orgs>0)
+        world.spawnRandom(random_orgs);
+    else
+        world.originOfLife();
     if(!bench)
         report(world);
     uint64_t organism_ticks=0;

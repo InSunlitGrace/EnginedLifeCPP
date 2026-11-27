@@ -1,7 +1,9 @@
 #include "core/world.hpp"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
+#include "core/generator.hpp"
 #include "core/hash.hpp"
 
 namespace le{
@@ -28,11 +30,23 @@ bool World::spawn(const Organism& prototype){
     if(prototype.anatomy.size()==0||
        !isClear(prototype,kUnplaced,prototype.c,prototype.r,prototype.rotation))
         return false;
-    child_=prototype;
-    child_.living=true;
+    child_.reset(params_.rotationEnabled);
+    child_.inherit(prototype);
+    child_.c=prototype.c;
+    child_.r=prototype.r;
     const uint32_t id=addChild();
     pool_[id].species=species_.create(pool_[id].anatomy,ticks_,rng_);
     return true;
+}
+
+void World::spawnRandom(int count){
+    constexpr int kMargin=8;
+    for(int n=0;n<count;n++){
+        Organism org=randomOrganism(rng_,types_);
+        org.c=static_cast<int>(std::floor(kMargin+rng_.next()*(grid_.cols()-kMargin*2)));
+        org.r=static_cast<int>(std::floor(kMargin+rng_.next()*(grid_.rows()-kMargin*2)));
+        spawn(org);
+    }
 }
 
 uint32_t World::addChild(){
@@ -124,14 +138,26 @@ uint32_t World::lifeHash() const{
         const Organism& org=pool_[id];
         for(const int value:{org.c,org.r,org.lifetime,org.food_collected,org.damage,
                 static_cast<int>(org.rotation),static_cast<int>(org.direction),
-                org.move_count,org.move_range,org.mutability,org.anatomy.size()})
+                org.move_count,org.move_range,org.mutability,org.ignore_brain_for,
+                static_cast<int>(org.brain.observations.size()),org.anatomy.size()})
             hash.add(value);
-        for(const auto& cell:org.anatomy.cells()){
+        const auto shape=[&](const BodyCell& cell){
             hash.add(typeIndex(cell.type));
             hash.add(static_cast<int>(cell.c));
             hash.add(static_cast<int>(cell.r));
             hash.add(static_cast<int>(cell.direction));
+        };
+        for(const auto& cell:org.anatomy.cells()){
+            shape(cell);
+            hash.add(cell.type==CellType::armor?cell.wear:0);
+            hash.add(cell.type==CellType::drill?cell.wear:0);
+            hash.add(cell.cooldown);
         }
+        hash.add(static_cast<uint32_t>(org.lost.size()));
+        for(const auto& cell:org.lost)
+            shape(cell);
+        for(int i=0;i<types_.allCount();i++)
+            hash.add(static_cast<int>(org.brain.decision(types_.all(i))));
     }
     return hash.value();
 }

@@ -45,9 +45,9 @@ void Anatomy::add(const BodyCell& cell){
     cells_.push_back(cell);
 }
 
-void Anatomy::addRandomized(CellType type,Offset at,Rng& rng){
-    const Direction direction=type==CellType::eye?randomDirection(rng):Direction::up;
-    add(type,at,direction);
+void Anatomy::removeIndex(int i){
+    cells_.erase(cells_.begin()+i);
+    checkTypes();
 }
 
 bool Anatomy::remove(Offset at,bool allow_center){
@@ -61,10 +61,17 @@ bool Anatomy::remove(Offset at,bool allow_center){
 }
 
 void Organism::reset(bool rotation_enabled){
+    // keep the vectors' memory
     Anatomy body=std::move(anatomy);
+    std::vector<BodyCell> broken=std::move(lost);
+    std::vector<Observation> seen=std::move(brain.observations);
     body.clear();
+    broken.clear();
+    seen.clear();
     *this=Organism{};
     anatomy=std::move(body);
+    lost=std::move(broken);
+    brain.observations=std::move(seen);
     can_rotate=rotation_enabled;
 }
 
@@ -72,8 +79,20 @@ void Organism::inherit(const Organism& parent){
     move_range=parent.move_range;
     mutability=parent.mutability;
     species=parent.species;
+    // offspring get the full body, including cells the parent has lost
     for(const auto& cell:parent.anatomy.cells())
-        anatomy.add(cell);
+        anatomy.add(cell.fresh());
+    for(const auto& cell:parent.lost)
+        anatomy.add(cell.fresh());
+    if(parent.anatomy.isMover()&&parent.anatomy.hasEyes())
+        brain.decisions=parent.brain.decisions;
+}
+
+void Organism::addRandomized(CellType type,Offset at,Rng& rng){
+    if(type==CellType::eye&&!anatomy.hasEyes())
+        brain.randomize(rng);
+    const Direction facing=type==CellType::eye?randomDirection(rng):Direction::up;
+    anatomy.add(type,at,facing);
 }
 
 }

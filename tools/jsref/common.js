@@ -74,22 +74,29 @@ function gridHash(grid_map){
     return hash.hex();
 }
 
-//organisms in update order. the C++ version must add the fields in this order
+//organisms in update order. src/core/world.cpp adds the fields in the same order
 function organismHash(env){
     const index=new Map(CellStates.all.map((state,i)=>[state,i]));
     const hash=new Hash();
     hash.add(env.total_ticks);
     hash.add(env.organisms.length);
-    for(const org of env.organisms){
-        for(const value of [org.c,org.r,org.lifetime,org.food_collected,org.damage,org.rotation,
-                org.direction,org.move_count,org.move_range,org.mutability,org.anatomy.cells.length])
+    const add=values=>{
+        for(const value of values)
             hash.add(value|0);
+    };
+    const shape=cell=>add([index.get(cell.state),cell.loc_col,cell.loc_row,cell.direction]);
+    for(const org of env.organisms){
+        add([org.c,org.r,org.lifetime,org.food_collected,org.damage,org.rotation,org.direction,
+            org.move_count,org.move_range,org.mutability,org.ignore_brain_for,
+            //sightings of nothing outside the world are ignored by the brain, and C++ does not store them
+            org.brain.observations.filter(seen=>seen.cell).length,org.anatomy.cells.length]);
         for(const cell of org.anatomy.cells){
-            hash.add(index.get(cell.state));
-            hash.add(cell.loc_col|0);
-            hash.add(cell.loc_row|0);
-            hash.add(cell.direction|0);
+            shape(cell);
+            add([cell.wear,cell.dealt,cell.cooldown]);
         }
+        add([org.lost_cells.length]);
+        org.lost_cells.forEach(shape);
+        add(CellStates.all.map(state=>org.brain.decisions[state.name]));
     }
     return hash.hex();
 }

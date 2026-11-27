@@ -19,6 +19,7 @@ inline constexpr const char* kRunHelp=
     "  --no-mutation     global mutability 0\n"
     "  --types a,b,c     only these living cell types\n"
     "  --set name=value  change a hyperparameter, repeatable\n"
+    "  --random-orgs N   start with N random creatures instead of the usual one\n"
     "  --bench           print only the speed\n";
 
 // the whole text as a number, or an error

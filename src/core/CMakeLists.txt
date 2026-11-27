@@ -1,7 +1,9 @@
 # simulation only: no window or UI code belongs here
 add_library(le_core STATIC
     behaviours.cpp
+    brain.cpp
     cells.cpp
+    generator.cpp
     grid.cpp
     life.cpp
     organism.cpp

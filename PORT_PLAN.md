@@ -60,10 +60,10 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
       JS: Grid/, CellStates, Directions, Random. Done: unit tests; RNG matches JS.
 - [x] **2. Life cycle (L)**: organism pool, anatomy, mouth, producer, mover, eating, movement, rotation, reproduction, death, species counts.
       JS: Organism, Anatomy, BodyCell. Done: parity with mutation off, and with mouth, producer and mover mutating.
-- [ ] **3. Original behaviour (M)**: killer, armor, eye, brain (including brain mutation), random organism generator.
+- [x] **3. Original behaviour (M)**: killer, armor, eye, brain (including brain mutation), random organism generator.
       Mutation can pick any of the 13 types, so parity here restricts the type list to implemented ones in both programs.
-- [ ] **4. Added cells A (M)**: healer, scavenger, parasite, kamikaze, transporter, kin rule.
-- [ ] **5. Added cells B (S)**: drill and armor durability, regrower. Done: full-type parity.
+- [x] **4. Added cells A (M)**: healer, scavenger, parasite, kamikaze, transporter, kin rule.
+- [x] **5. Added cells B (S)**: drill and armor durability, regrower. Done: full-type parity.
 - [ ] **6. World rules (M)**: food drop, rot, seasons (multiplier), meteors, fertility and mutation zones, Perlin.
       JS: WorldRules, ZoneMaps, Perlin. Done: parity with every rule on.
 - [ ] **7. Data (M)**: fossil record, world/organism/controls save and load compatible with JS files.
@@ -112,3 +112,20 @@ No spaces around = + - * / in code.
 - Offspring copy the brain only if the parent is a mover with eyes.
 - Cells can break off from Part 5 on: the cell loop in `World::update` and the grid's cell index then need care.
 - `World::spawn` is for tests and the editor. The generator needs the brain, so it belongs to this part.
+
+### Parts 3 to 5
+- All 13 cell types work. Parity holds with default settings and in the `all_*` cases in `tests/CMakeLists.txt`. 19 tests pass in release and debug (sanitizers).
+- New core files: `brain`, `generator`. `behaviours.cpp` has every cell's action; harm, losing and regrowing cells are in `life.cpp`.
+- `BodyCell::wear` is armor damage taken or drill damage dealt. `fresh()` gives the copy used for offspring and regrowth.
+- The cell loop in `World::update` relies on a body only changing, during its own turn, by the acting drill breaking off or a regrower appending. A new behaviour that changes this must revisit the loop.
+- Grid cell indices are kept correct (`reindex`), and drills use them to find the armor cell.
+- A body can lose its centre cell, so the centre may leave the grid. Body cells never do.
+- `World::spawn` copies a prototype like dropping an organism in the JavaScript (brain only for sighted movers). `--random-orgs N` uses it with the generator.
+- The life hash now covers brains, lost cells and cell counters. Sightings of nothing outside the world are not stored in C++ and are not counted in the hash.
+- Eye range is a plain number. The JavaScript UI can turn it into text, which makes `lookRange+1` join strings there. That was not copied.
+
+### Notes for Part 6
+- Add food drop, rot, seasons, meteors and their settings to `set()` in `src/cli/run.cpp`. `produce` has the hook for seasons.
+- Food rot needs insertion order. All food changes go through `grid_.set` (mouth, scavenger, producer, blasts) or `changeCell` (death, erase, draw, setCell), so track ages in one shared place.
+- Meteors must kill through `die`. `kamikaze` blasts can chain during it.
+- Order in `step`: organisms, removal, food drop, meteor, rot, tick count, statistics.
