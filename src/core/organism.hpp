@@ -66,7 +66,7 @@ struct Organism{
     int c=0;
     int r=0;
     int lifetime=0;
-    int food_collected=0;
+    int64_t food_collected=0;
     int damage=0;
     int move_count=0;
     int move_range=4;

@@ -11,6 +11,12 @@ const HELP=`usage: node run.js [options]
   --types a,b,c     only these living cell types
   --set name=value  change a hyperparameter (value is read as JSON), repeatable
   --random-orgs N   start with N random creatures instead of the usual one
+  --zones N         random fertility (noise seed N) and mutation (seed N+1) maps
+  --walls N         random walls from noise seed N
+  --octaves N       noise detail layers for --zones and --walls (1)
+  --load file       start from a world save
+  --save file       save the world at the end
+  --stats           print the recorded history at the end
   --bench           print only the speed`;
 
 const options={seed:1,cols:200,rows:200,ticks:1000,every:100,set:[]};
@@ -34,6 +40,12 @@ while(args.length){
     else if(arg==='--types')options.types=value().split(',');
     else if(arg==='--set')options.set.push(value());
     else if(arg==='--random-orgs')options.random_orgs=integer(0);
+    else if(arg==='--zones')options.zones=integer(0);
+    else if(arg==='--walls')options.walls=integer(0);
+    else if(arg==='--octaves')options.octaves=integer(1);
+    else if(arg==='--load')options.load=value();
+    else if(arg==='--save')options.save=value();
+    else if(arg==='--stats')options.stats=true;
     else if(arg==='--bench')options.bench=true;
     else fail('unknown option '+arg);
 }
@@ -46,22 +58,34 @@ if(options.types){
     restrictTypes(options.types);
 }
 
+const fs=require('fs');
 const Hyperparams=load('Hyperparameters');
-for(const pair of options.set){
-    const [key,...rest]=pair.split('=');
-    if(!(key in Hyperparams)||rest.length===0)
-        fail('bad setting '+pair);
-    Hyperparams[key]=JSON.parse(rest.join('='));
+function applySettings(){
+    for(const pair of options.set){
+        const [key,...rest]=pair.split('=');
+        if(!(key in Hyperparams)||rest.length===0)
+            fail('bad setting '+pair);
+        Hyperparams[key]=JSON.parse(rest.join('='));
+    }
 }
+applySettings();
 
 const Random=load('Utils/Random');
 const WorldEnvironment=load('Environments/WorldEnvironment');
 const FossilRecord=load('Stats/FossilRecord');
 
-Random.setSeed(options.seed);
 let draws=0;
-const stream=Random.next;
-Random.next=()=>{draws++;return stream();};
+//counts the simulation's random numbers. setting a seed replaces the stream, so wrap it again
+let counted;
+function countDraws(){
+    if(Random.next===counted)
+        return;
+    draws=0;
+    const stream=Random.next;
+    counted=Random.next=()=>{draws++;return stream();};
+}
+Random.setSeed(options.seed);
+countDraws();
 
 //cell size 1, so the stub renderer's size gives the grid size
 const env=new WorldEnvironment(1);
@@ -81,7 +105,37 @@ function spawnRandom(count){
         }
     }
 }
-Random.run(()=>options.random_orgs?spawnRandom(options.random_orgs):env.OriginOfLife());
+if(options.load){
+    //loading asks the page whether the file's controls should apply
+    global.$=()=>({is:()=>true});
+    //species names made while loading come from the page's generator, not the simulation
+    env.loadRaw(JSON.parse(fs.readFileSync(options.load,'utf8')));
+    countDraws();
+    applySettings();
+}
+const ZoneMaps=load('Grid/ZoneMaps');
+const WorldConfig=load('WorldConfig');
+const noise=(name,seed)=>Object.assign(WorldConfig.noise[name],{seed,octaves:options.octaves||1});
+if(options.zones!==undefined){
+    noise('fertility',options.zones);
+    noise('mutation',(options.zones+1)>>>0);
+    ZoneMaps.randomize(env.grid_map,'fertility');
+    ZoneMaps.randomize(env.grid_map,'mutation');
+}
+if(options.walls!==undefined){
+    //the same steps as EnvironmentController.randomizeWalls
+    const settings=noise('walls',options.walls);
+    env.clearWalls();
+    ZoneMaps.forEachNoise(env.grid_map,settings,(cell,value)=>{
+        if(value>settings.threshold&&value<settings.threshold+settings.thickness){
+            if(cell.owner!=null)
+                cell.owner.die();
+            env.changeCell(cell.col,cell.row,CellStates.wall,null);
+        }
+    });
+}
+if(!options.load)
+    Random.run(()=>options.random_orgs?spawnRandom(options.random_orgs):env.OriginOfLife());
 
 const report=()=>console.log(
     `tick ${env.total_ticks} orgs ${env.organisms.length} grid ${gridHash(env.grid_map)} life ${organismHash(env)} `+
@@ -105,3 +159,18 @@ if(options.bench){
         `${(organism_ticks/seconds/1e6).toFixed(2)} M organism-updates/s, `+
         `${env.organisms.length} organisms at end, ${env.reset_count} resets`);
 }
+if(options.stats){
+    const view=new DataView(new ArrayBuffer(8));
+    const bits=value=>{
+        view.setFloat64(0,value);
+        return view.getBigUint64(0).toString(16).padStart(16,'0');
+    };
+    FossilRecord.tick_record.forEach((tick,i)=>{
+        const counts=FossilRecord.av_cell_counts[i];
+        console.log(['stat',tick,FossilRecord.pop_counts[i],FossilRecord.species_counts[i],
+            bits(FossilRecord.av_mut_rates[i]),bits(FossilRecord.av_cells[i]),
+            ...CellStates.living.map(state=>bits(counts[state.name]||0))].join(' '));
+    });
+}
+if(options.save)
+    fs.writeFileSync(options.save,JSON.stringify(env.serialize()));

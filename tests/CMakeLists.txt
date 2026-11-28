@@ -10,8 +10,9 @@ if(NOT doctest_FOUND)
     FetchContent_MakeAvailable(doctest)
 endif()
 
-add_executable(le_tests main.cpp rng_test.cpp cells_test.cpp grid_test.cpp world_test.cpp behaviour_test.cpp)
-target_link_libraries(le_tests PRIVATE le_core doctest::doctest)
+add_executable(le_tests main.cpp rng_test.cpp cells_test.cpp grid_test.cpp world_test.cpp behaviour_test.cpp rules_test.cpp data_test.cpp)
+target_link_libraries(le_tests PRIVATE le_io doctest::doctest)
+target_compile_definitions(le_tests PRIVATE LE_REFERENCE_ASSETS="${PROJECT_SOURCE_DIR}/reference/dist/assets")
 add_test(NAME unit COMMAND le_tests)
 
 # compare against the JavaScript when Node is installed
@@ -48,6 +49,21 @@ if(NODE_EXECUTABLE)
     le_parity(all_drills run "--seed 8 --random-orgs 400 --ticks 2000 --cols 80 --rows 80 --set armorDurability=3 --set drillDamage=2 --set drillInterval=0 --set drillBreakDamage=4 --set regrowCost=0 --set regrowInterval=1 --set mutationZonesEnabled=true --set addProb=90 --set foodProdProb=25")
     le_parity(all_blasts run "--seed 9 --random-orgs 500 --ticks 1500 --cols 90 --rows 90 --set kamikazeRange=6 --set parasiteStealPercent=100 --set parasiteCooldown=0 --set transportAgeGap=0 --set transportAmount=5 --set healProb=60 --set scavengeProb=80 --set foodProdProb=40 --every 10")
     le_parity(all_blind run "--seed 11 --random-orgs 150 --ticks 2000 --cols 60 --rows 60 --set rotationEnabled=false --set foodBlocksReproduction=false --set moversCanProduce=true --set lookRange=0")
+
+    # every world rule at once
+    string(CONCAT rules "--set foodDropProb=5 --set foodRotEnabled=true --set foodRotTicks=200"
+        " --set seasonsEnabled=true --set 'seasons=[{\"ticks\":300,\"multiplier\":2},{\"ticks\":200,\"multiplier\":0.3}]'"
+        " --set meteorEnabled=true --set meteorInterval=250 --set meteorRadius=12"
+        " --set fertilityEnabled=true --set mutationZonesEnabled=true")
+    le_parity(rules_all run "${rules} --zones 5 --walls 3 --cols 100 --rows 100 --ticks 3000")
+    le_parity(rules_stats run "${rules} --zones 9 --walls 4 --octaves 4 --random-orgs 50 --cols 120 --rows 90 --seed 2 --ticks 2500 --stats")
+    # community worlds
+    set(worlds "${PROJECT_SOURCE_DIR}/reference/dist/assets/worlds")
+    foreach(name ComputerZoo huggers zoo Sand_Grid)
+        le_parity(load_${name} run "--load ${worlds}/${name}.json --seed 3 --ticks 200 --every 20 --stats")
+    endforeach()
+    # huge values in its controls. short, because the JavaScript is slow on it
+    le_parity(load_BobBreeder run "--load ${worlds}/BobBreeder.json --seed 3 --ticks 40 --every 10 --stats")
 else()
     message(STATUS "Node not found: JavaScript parity tests are skipped")
 endif()

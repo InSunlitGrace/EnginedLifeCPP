@@ -54,3 +54,32 @@ The mouth, producer and mover cases run about 15% slower in C++ than after Part 
 | 500x500 | 2 | 5000 | 3258 | 716 | 8612 | 12.0x |
 | 200x200 | 3 | 10000 | 661 | 926 | 14064 | 15.2x |
 | 500x500 | 3 | 5000 | 2439 | 1018 | 11705 | 11.5x |
+
+## After Part 8: speed pass
+C++ only, same type of machine, best of 3 runs. The cases are those of the first table, and every run ended with the same population and resets as the JavaScript.
+Release is the `release` preset; PGO is the build made by `tools/pgo.sh`.
+
+| Grid | Seed | Ticks | JS ticks/s | C++ release | C++ PGO | Release speed-up over JS |
+|---|---|---|---|---|---|---|
+| 100x100 | 1 | 50000 | 5282 | 69858 | 74429 | 13x |
+| 500x500 | 1 | 10000 | 116 | 2333 | 2355 | 20x |
+| 1000x1000 | 1 | 3000 | 1730 | 36434 | 37188 | 21x |
+| 100x100 | 2 | 50000 | 3315 | 53291 | 55347 | 16x |
+| 500x500 | 2 | 10000 | 209 | 5035 | 4518 | 24x |
+| 1000x1000 | 2 | 3000 | 1966 | 41273 | 41910 | 21x |
+| 100x100 | 3 | 50000 | 3390 | 62857 | 63532 | 19x |
+| 500x500 | 3 | 10000 | 421 | 8344 | 9606 | 20x |
+| 1000x1000 | 3 | 3000 | 4084 | 74408 | 77147 | 18x |
+
+### Effect of the speed pass itself
+Release builds before and after, run alternately, best of 6.
+
+| Case | Before (ticks/s) | Release | PGO |
+|---|---|---|---|
+| all types, 200x200, seed 1, 20000 ticks | 15109 | 20023 (1.33x) | 20479 (1.36x) |
+| all types, 500x500, seed 1, 5000 ticks | 6075 | 8189 (1.35x) | 8084 (1.33x) |
+| all types, 500x500, seed 3, 5000 ticks | 10624 | 14604 (1.37x) | 14864 (1.40x) |
+| mouth, producer, mover, 200x200, seed 2, 10000 ticks | 5671 | 7377 (1.30x) | 7592 (1.34x) |
+| no mutation, 500x500, seed 1, 10000 ticks | 20284 | 28547 (1.41x) | 28651 (1.41x) |
+
+Timings on this shared machine vary by up to about 20% between single runs.

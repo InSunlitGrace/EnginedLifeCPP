@@ -31,8 +31,8 @@ public:
     }
     // same value as Math.random(): [0,1)
     double next(){return nextU32()*(1.0/4294967296.0);}
-    // Math.floor(Math.random()*n)
-    int below(int n){return static_cast<int>(next()*n);}
+    // Math.floor(Math.random()*n) for 0<n<2^21, where the double product is exact
+    int below(int n){return static_cast<int>((static_cast<uint64_t>(nextU32())*static_cast<uint32_t>(n))>>32);}
 
     static uint32_t newSeed(){
         std::random_device device;

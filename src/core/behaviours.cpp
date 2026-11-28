@@ -13,43 +13,46 @@ namespace le{
 bool World::act(uint32_t id,int index){
     Organism& org=pool_[id];
     BodyCell& cell=org.anatomy.cell(index);
-    const Offset turned=rotate(cell.local(),org.rotation);
-    const Offset at{org.c+turned.c,org.r+turned.r};
+    // worked out only by the cells that reach into the world
+    const auto place=[&]{
+        const Offset turned=rotate(cell.local(),org.rotation);
+        return Offset{org.c+turned.c,org.r+turned.r};
+    };
     switch(cell.type){
         case CellType::mouth:
-            eat(org,at);
+            eat(org,place());
             break;
         case CellType::producer:
-            produce(org,at);
+            produce(org,place());
             break;
         case CellType::killer:
-            kill(id,at);
+            kill(id,place());
             break;
         case CellType::eye:
-            look(id,at,combine(org.rotation,cell.direction));
+            look(id,place(),combine(org.rotation,cell.direction));
             break;
         case CellType::healer:
             if(org.damage>0&&chance(params_.healProb))
                 org.damage--;
             break;
         case CellType::scavenger:
-            scavenge(org,at);
+            scavenge(org,place());
             break;
         case CellType::parasite:
             if(cell.cooldown>0)
                 cell.cooldown--;
-            else if(steal(id,at))
+            else if(steal(id,place()))
                 cell.cooldown=params_.parasiteCooldown;
             break;
         case CellType::transporter:
-            transport(id,at);
+            transport(id,place());
             break;
         case CellType::drill:
             if(cell.cooldown>0){
                 cell.cooldown--;
                 break;
             }
-            return drill(id,index,at);
+            return drill(id,index,place());
         case CellType::regrower:
             if(cell.cooldown>0)
                 cell.cooldown--;
@@ -84,11 +87,11 @@ void World::produce(const Organism& org,Offset at){
     const size_t i=grid_.index(at.c,at.r)+grid_.step(o);
     if(grid_.type(i)!=CellType::empty)
         return;
-    double probability=params_.foodProdProb; // seasons apply here from Part 6
+    double probability=food_probability_;
     if(params_.fertilityEnabled)
         probability*=grid_.fertility(i);
     if(chance(probability))
-        grid_.set(i,CellType::food);
+        setFood(i);
 }
 
 void World::look(uint32_t id,Offset at,Direction facing){
@@ -177,7 +180,7 @@ bool World::steal(uint32_t id,Offset at){
         if(victim==kNoOwner||grid_.type(i)==CellType::armor||grid_.type(i)==CellType::killer||kin(id,victim))
             continue;
         // rounded up, so a victim holding 1 food can still be robbed
-        const int amount=static_cast<int>(std::ceil(
+        const int64_t amount=static_cast<int64_t>(std::ceil(
             static_cast<double>(pool_[victim].food_collected)*params_.parasiteStealPercent/100));
         if(amount<=0)
             continue;
@@ -207,7 +210,7 @@ bool World::share(uint32_t id,uint32_t other){
     // one of them can already reproduce, so leave both alone
     if(deficit(mine)<=0||deficit(theirs)<=0)
         return false;
-    const auto move=[](Organism& from,Organism& to,int amount){
+    const auto move=[](Organism& from,Organism& to,int64_t amount){
         if(amount<=0)
             return false;
         from.food_collected-=amount;
@@ -232,7 +235,7 @@ bool World::share(uint32_t id,uint32_t other){
         return false;
     Organism& from=give?mine:theirs;
     Organism& to=give?theirs:mine;
-    return move(from,to,std::min({params_.transportAmount,from.food_collected,deficit(to)}));
+    return move(from,to,std::min({static_cast<int64_t>(params_.transportAmount),from.food_collected,deficit(to)}));
 }
 
 // wears down the first adjacent enemy armor. true if the drill broke off

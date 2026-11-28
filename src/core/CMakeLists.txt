@@ -6,7 +6,9 @@ add_library(le_core STATIC
     generator.cpp
     grid.cpp
     life.cpp
+    noise.cpp
     organism.cpp
+    rules.cpp
     species.cpp
     world.cpp)
 target_include_directories(le_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

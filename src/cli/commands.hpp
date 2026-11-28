@@ -20,6 +20,12 @@ inline constexpr const char* kRunHelp=
     "  --types a,b,c     only these living cell types\n"
     "  --set name=value  change a hyperparameter, repeatable\n"
     "  --random-orgs N   start with N random creatures instead of the usual one\n"
+    "  --zones N         random fertility (noise seed N) and mutation (seed N+1) maps\n"
+    "  --walls N         random walls from noise seed N\n"
+    "  --octaves N       noise detail layers for --zones and --walls (1)\n"
+    "  --load file       start from a world save\n"
+    "  --save file       save the world at the end\n"
+    "  --stats           print the recorded history at the end\n"
     "  --bench           print only the speed\n";
 
 // the whole text as a number, or an error

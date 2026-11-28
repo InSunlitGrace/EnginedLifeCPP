@@ -8,6 +8,12 @@
             "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
         },
         {
+            "name": "pgo",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/pgo",
+            "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+        },
+        {
             "name": "debug",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/debug",
@@ -16,10 +22,12 @@
     ],
     "buildPresets": [
         {"name": "release", "configurePreset": "release"},
+        {"name": "pgo", "configurePreset": "pgo"},
         {"name": "debug", "configurePreset": "debug"}
     ],
     "testPresets": [
         {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
+        {"name": "pgo", "configurePreset": "pgo", "output": {"outputOnFailure": true}},
         {"name": "debug", "configurePreset": "debug", "output": {"outputOnFailure": true}}
     ]
 }

@@ -5,7 +5,7 @@
 
 namespace le{
 
-int World::foodNeeded(const Organism& org) const{
+int64_t World::foodNeeded(const Organism& org) const{
     return org.bodySize()+(org.anatomy.isMover()?params_.extraMoverFoodCost:0);
 }
 
@@ -53,7 +53,7 @@ bool World::update(uint32_t id){
 }
 
 void World::reproduce(uint32_t id){
-    Organism& parent=pool_[id]; // stays valid: pool_ is a deque
+    Organism& parent=pool_[id]; // stays valid: the pool never moves organisms
     Organism& child=child_;
     child.reset(params_.rotationEnabled);
     child.inherit(parent);
@@ -88,7 +88,7 @@ void World::reproduce(uint32_t id){
     const int c=parent.c+step.c*distance;
     const int r=parent.r+step.r*distance;
 
-    const int cost=foodNeeded(parent);
+    const int64_t cost=foodNeeded(parent);
     if(isClear(child,kUnplaced,c,r,child.rotation)&&
        isStraightPath(c,r,parent.c,parent.r,kUnplaced,id)&&
        canAddOrganism()){
@@ -226,17 +226,17 @@ void World::reindex(uint32_t id){
 void World::draw(uint32_t id){
     const Organism& org=pool_[id];
     const auto& cells=org.anatomy.cells();
+    const size_t middle=centre(org);
     for(size_t i=0;i<cells.size();i++){
         const Offset at=rotate(cells[i].local(),org.rotation);
-        changeCell(org.c+at.c,org.r+at.r,cells[i].type,id,static_cast<uint16_t>(i));
+        grid_.set(middle+grid_.step(at),cells[i].type,id,static_cast<uint16_t>(i));
     }
 }
 
 void World::erase(const Organism& org){
-    for(const auto& cell:org.anatomy.cells()){
-        const Offset at=rotate(cell.local(),org.rotation);
-        changeCell(org.c+at.c,org.r+at.r,CellType::empty);
-    }
+    const size_t middle=centre(org);
+    for(const auto& cell:org.anatomy.cells())
+        grid_.set(middle+grid_.step(rotate(cell.local(),org.rotation)),CellType::empty);
 }
 
 bool World::isClear(const Organism& org,uint32_t id,int c,int r,Direction rotation) const{

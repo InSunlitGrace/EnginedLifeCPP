@@ -12,6 +12,39 @@ World::World(int cols,int rows,uint32_t seed,Hyperparams params,TypeLists types)
     grid_(cols,rows),params_(std::move(params)),types_(types),rng_(seed){
     if(cols<kMinSize||rows<kMinSize)
         throw std::invalid_argument("the world needs at least 3 columns and 3 rows");
+    food_born_.assign(grid_.size(),0);
+    history_.add(sample());
+}
+
+StatsPoint World::sample() const{
+    StatsPoint point;
+    point.tick=ticks_;
+    point.population=static_cast<int>(order_.size());
+    point.species=species_.living();
+    point.mutability=averageMutability();
+    species_.ordered(species_order_);
+    int64_t counts[kCellTypes]={};
+    int64_t organisms=0;
+    bool first=true;
+    for(const uint32_t id:species_order_){
+        const Species& species=species_.get(id);
+        if(!first&&point.species>10&&species.cumulative_population<history_.min_discard)
+            continue;
+        for(int i=0;i<kLivingTypes;i++)
+            counts[kFirstLiving+i]+=static_cast<int64_t>(species.cell_counts[i])*species.population;
+        organisms+=species.population;
+        first=false;
+    }
+    if(organisms==0)
+        return point;
+    int64_t total=0;
+    for(int i=0;i<types_.livingCount();i++){
+        const int type=typeIndex(types_.living(i));
+        total+=counts[type];
+        point.cell_counts[type]=static_cast<double>(counts[type])/static_cast<double>(organisms);
+    }
+    point.cells=static_cast<double>(total)/static_cast<double>(organisms);
+    return point;
 }
 
 void World::originOfLife(){
@@ -52,8 +85,7 @@ void World::spawnRandom(int count){
 uint32_t World::addChild(){
     uint32_t id;
     if(free_.empty()){
-        id=static_cast<uint32_t>(pool_.size());
-        pool_.emplace_back();
+        id=pool_.add();
     }
     else{
         id=free_.back();
@@ -77,8 +109,11 @@ void World::tick(){
     // newborns are appended behind this count, so they wait for the next tick
     const size_t count=order_.size();
     dead_.clear();
+    food_probability_=foodProbability();
     for(size_t n=0;n<count;n++){
         const uint32_t id=order_[n];
+        if(n+4<count)
+            __builtin_prefetch(&pool_[order_[n+4]],1);
         if(!pool_[id].living||!update(id))
             dead_.push_back(static_cast<uint32_t>(n));
     }
@@ -103,7 +138,13 @@ void World::tick(){
             reset();
         }
     }
+    if(params_.foodDropProb>0)
+        dropFood();
+    maybeMeteor();
+    rotFood();
     ticks_++;
+    if(ticks_%kStatsInterval==0)
+        history_.add(sample());
 }
 
 void World::reset(bool reset_life,bool clear_walls){
@@ -114,6 +155,11 @@ void World::reset(bool reset_life,bool clear_walls){
     grid_.fill(CellType::empty,!clear_walls);
     total_mutability_=0;
     ticks_=0;
+    // walls and the empty map hold no food, so there are no ages to keep
+    rot_queue_.clear();
+    rot_tracking_=false;
+    history_.points.clear();
+    history_.add(sample());
     if(reset_life)
         originOfLife();
 }
@@ -136,11 +182,12 @@ uint32_t World::lifeHash() const{
     hash.add(static_cast<uint32_t>(order_.size()));
     for(const uint32_t id:order_){
         const Organism& org=pool_[id];
-        for(const int value:{org.c,org.r,org.lifetime,org.food_collected,org.damage,
+        // large food counts are cut to their low 32 bits, as in the JavaScript
+        for(const int64_t value:std::initializer_list<int64_t>{org.c,org.r,org.lifetime,org.food_collected,org.damage,
                 static_cast<int>(org.rotation),static_cast<int>(org.direction),
                 org.move_count,org.move_range,org.mutability,org.ignore_brain_for,
                 static_cast<int>(org.brain.observations.size()),org.anatomy.size()})
-            hash.add(value);
+            hash.add(static_cast<uint32_t>(value));
         const auto shape=[&](const BodyCell& cell){
             hash.add(typeIndex(cell.type));
             hash.add(static_cast<int>(cell.c));

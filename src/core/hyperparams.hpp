@@ -60,7 +60,7 @@ struct Hyperparams{
 
     double foodDropProb=0;
 
-    int extraMoverFoodCost=0;
+    int64_t extraMoverFoodCost=0;
 
     int maxOrganisms=-1;
 };

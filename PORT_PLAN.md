@@ -64,10 +64,10 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
       Mutation can pick any of the 13 types, so parity here restricts the type list to implemented ones in both programs.
 - [x] **4. Added cells A (M)**: healer, scavenger, parasite, kamikaze, transporter, kin rule.
 - [x] **5. Added cells B (S)**: drill and armor durability, regrower. Done: full-type parity.
-- [ ] **6. World rules (M)**: food drop, rot, seasons (multiplier), meteors, fertility and mutation zones, Perlin.
+- [x] **6. World rules (M)**: food drop, rot, seasons (multiplier), meteors, fertility and mutation zones, Perlin.
       JS: WorldRules, ZoneMaps, Perlin. Done: parity with every rule on.
-- [ ] **7. Data (M)**: fossil record, world/organism/controls save and load compatible with JS files.
-- [ ] **8. Speed pass (M)**: perf profiling, memory layout, PGO, fast mode. Done: hashes unchanged in parity mode; speed compared with Part 0.
+- [x] **7. Data (M)**: fossil record, world/organism/controls save and load compatible with JS files.
+- [x] **8. Speed pass (M)**: perf profiling, memory layout, PGO, fast mode. Done: hashes unchanged in parity mode; speed compared with Part 0.
 - [ ] **9. Window (M)**: raylib app, palette shader, zoom/pan, pause, speed, max-speed mode, simulation thread.
 - [ ] **10. Controls (L)**: sidebar with all sections and per-cell rules, seed controls, brushes (shape, size, intensity), zone overlays, file dialogs.
 - [ ] **11. Creature editor (M)**: floating window, any grid size, paint, rotate, brain table, load/save/drop.
@@ -76,7 +76,7 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
 - [ ] **14. Optional**: many headless worlds in parallel (easy, one per core). Multithreading one world (checkerboard chunks) is hard, changes results, and is worth it only if profiling shows a need.
 
 ## Setup on Ubuntu
-    sudo apt install build-essential cmake ninja-build git libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev libwayland-dev libxkbcommon-dev doctest-dev nodejs
+    sudo apt install build-essential cmake ninja-build git libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev libwayland-dev libxkbcommon-dev doctest-dev nodejs nlohmann-json3-dev
 
 ## Code style
 No spaces around = + - * / in code.
@@ -129,3 +129,28 @@ No spaces around = + - * / in code.
 - Food rot needs insertion order. All food changes go through `grid_.set` (mouth, scavenger, producer, blasts) or `changeCell` (death, erase, draw, setCell), so track ages in one shared place.
 - Meteors must kill through `die`. `kamikaze` blasts can chain during it.
 - Order in `step`: organisms, removal, food drop, meteor, rot, tick count, statistics.
+
+### Part 6
+- New core files: `rules.cpp` (food drop, rot, seasons, meteors, zone maps, noise walls), `noise`, `stats.hpp`.
+- All new food goes through `World::setFood`, so rot knows its age and order.
+- Parity holds with every rule on, including Perlin zones and walls (`parity_rules_*`). No tolerance was needed on the test machine.
+
+### Part 7
+- `src/io` (library `le_io`) reads and writes JavaScript world, organism and control files. JSON library: nlohmann.
+- Loading follows the JavaScript: numbers given as text are accepted, a list or object where a value belongs is ignored, sticky cells are dropped and reported.
+- Settings far outside their range are capped (a community world uses -999999999999). Food counts are 64-bit for the same reason.
+- Saves leave out glue settings and the JavaScript's internal organism ids. Either program loads the other's saves and continues identically.
+- Species names now match the JavaScript exactly (the last digit could differ before).
+- Loading does not restore the random generator's position or food ages, in either program.
+
+### Part 8
+- Profiled with valgrind's callgrind (`perf` was not available). At these grid sizes the data fits in the CPU caches, so instruction cost matters more than layout.
+- Changes: `OrganismPool` (fixed blocks) instead of `std::deque`, cell positions computed only by cells that need them, no bounds tests when drawing living bodies, integer `Rng::below`. About 1.3x to 1.4x faster, hashes unchanged.
+- `tools/pgo.sh` makes a profile-guided build: usually a few percent more, sometimes nothing.
+- Tried and dropped: storing small bodies inside the organism (no gain).
+- No fast mode: replacing the random generator with a nearly free one gained only about 4% to 14%, which is not worth losing parity. Revisit if later profiles differ.
+
+### Notes for Part 9
+- The window needs only `le_core` and `le_io`. `Grid::types()` is the array to upload, including its border.
+- `World` is not thread safe: the simulation thread owns it.
+- `World::history()` has the samples for the Part 12 plots.
