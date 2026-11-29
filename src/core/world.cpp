@@ -61,7 +61,7 @@ void World::originOfLife(){
 
 bool World::spawn(const Organism& prototype){
     if(prototype.anatomy.size()==0||
-       !isClear(prototype,kUnplaced,prototype.c,prototype.r,prototype.rotation))
+       !isClear(prototype,kUnplaced,prototype.c,prototype.r,Direction::up))
         return false;
     child_.reset(params_.rotationEnabled);
     child_.inherit(prototype);

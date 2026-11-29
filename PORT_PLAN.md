@@ -68,7 +68,7 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
       JS: WorldRules, ZoneMaps, Perlin. Done: parity with every rule on.
 - [x] **7. Data (M)**: fossil record, world/organism/controls save and load compatible with JS files.
 - [x] **8. Speed pass (M)**: perf profiling, memory layout, PGO, fast mode. Done: hashes unchanged in parity mode; speed compared with Part 0.
-- [ ] **9. Window (M)**: raylib app, palette shader, zoom/pan, pause, speed, max-speed mode, simulation thread.
+- [x] **9. Window (M)**: raylib app, palette shader, zoom/pan, pause, speed, max-speed mode, simulation thread.
 - [ ] **10. Controls (L)**: sidebar with all sections and per-cell rules, seed controls, brushes (shape, size, intensity), zone overlays, file dialogs.
 - [ ] **11. Creature editor (M)**: floating window, any grid size, paint, rotate, brain table, load/save/drop.
 - [ ] **12. Stats (M)**: population, species, mutation and organism-structure plots, plus the cell contribution table.
@@ -154,3 +154,17 @@ No spaces around = + - * / in code.
 - The window needs only `le_core` and `le_io`. `Grid::types()` is the array to upload, including its border.
 - `World` is not thread safe: the simulation thread owns it.
 - `World::history()` has the samples for the Part 12 plots.
+
+### Part 9
+- `src/sim` (library `le_sim`, no window code): `Runner` ticks the world on its own thread. The UI sends commands with `post`, asks for a frame with `requestFrame` and copies it with `takeFrame` (changed rows only).
+- `src/app`: raylib 5.5. The grid is a one-byte-per-cell texture (type, plus eye direction) coloured by a palette shader. `view.hpp` holds the camera.
+- Dear ImGui is not added yet. The status bar and help use raylib text.
+- The zone texture moves to Part 10, with the overlays.
+- Zoomed out below one pixel per cell, some cells are not drawn (nearest sampling).
+- `World::spawn` now checks the space facing up, which is how it draws (as the JavaScript does). Before, a rotated prototype could be placed over other cells.
+- Tested on a virtual display with software OpenGL, not on a real GPU. The thread sanitizer reported nothing on the runner tests.
+
+### Notes for Part 10
+- Change the world only through `Runner::post`. Anything the sidebar displays should be added to `FrameInfo`.
+- Left drag currently pans. Brushes will take the left button.
+- Zones need a second array in `Frame` and a second texture sampler.

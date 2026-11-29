@@ -45,6 +45,14 @@ TEST_CASE("spawn needs room"){
     CHECK(world.population()==1);
 }
 
+TEST_CASE("a dropped organism faces up, and is checked that way"){
+    le::World world(10,10,1,quiet());
+    le::Organism org=single(CellType::mouth,5,0);
+    org.anatomy.add(CellType::producer,{0,-1});
+    org.rotation=le::Direction::down; // would fit if it were kept
+    CHECK_FALSE(world.spawn(org));
+}
+
 TEST_CASE("a mouth eats adjacent food, not diagonal food"){
     le::World world(10,10,1,quiet());
     REQUIRE(world.spawn(single(CellType::mouth,5,5)));

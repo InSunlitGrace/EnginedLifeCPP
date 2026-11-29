@@ -37,7 +37,7 @@ public:
     void reset(bool reset_life=true,bool clear_walls=false);
     void originOfLife();
 
-    // puts a copy of a prototype's body into the world at its position, as a new species.
+    // puts a copy of a prototype's body into the world at its position, facing up, as a new species.
     // false if it does not fit
     bool spawn(const Organism& prototype);
     // up to count random creatures at random places, replacing nothing
@@ -53,6 +53,8 @@ public:
     // in update order, including any that died since their last turn
     size_t population() const{return order_.size();}
     const Organism& organism(size_t n) const{return pool_[order_[n]];}
+    // for an owner id read from the grid
+    const Organism& organismById(uint32_t id) const{return pool_[id];}
 
     uint64_t ticks() const{return ticks_;}
     int resets() const{return resets_;}

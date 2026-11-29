@@ -10,8 +10,9 @@ if(NOT doctest_FOUND)
     FetchContent_MakeAvailable(doctest)
 endif()
 
-add_executable(le_tests main.cpp rng_test.cpp cells_test.cpp grid_test.cpp world_test.cpp behaviour_test.cpp rules_test.cpp data_test.cpp)
-target_link_libraries(le_tests PRIVATE le_io doctest::doctest)
+add_executable(le_tests main.cpp rng_test.cpp cells_test.cpp grid_test.cpp world_test.cpp behaviour_test.cpp rules_test.cpp data_test.cpp
+    runner_test.cpp view_test.cpp)
+target_link_libraries(le_tests PRIVATE le_io le_sim doctest::doctest)
 target_compile_definitions(le_tests PRIVATE LE_REFERENCE_ASSETS="${PROJECT_SOURCE_DIR}/reference/dist/assets")
 add_test(NAME unit COMMAND le_tests)
 
