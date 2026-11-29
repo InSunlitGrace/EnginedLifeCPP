@@ -138,6 +138,17 @@ TEST_CASE("an eye's direction includes its body's rotation"){
     }
 }
 
+TEST_CASE("a request made after a step sees its result"){
+    le::Runner runner(seeded(),true);
+    uint64_t seen=0;
+    runner.step(300);
+    runner.post([&](le::World& world){seen=world.ticks();});
+    runner.step(5);
+    runner.wait();
+    CHECK(seen==300);
+    CHECK(settled(runner).info.ticks==305);
+}
+
 TEST_CASE("replacing the world changes the frame size"){
     le::Runner runner(seeded(),true);
     le::Frame frame=settled(runner);

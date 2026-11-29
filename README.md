@@ -11,27 +11,33 @@ Licensed under GPL-3.0, see LICENSE.
     cmake --build --preset release
     ctest --preset release
 
-The first configure downloads raylib 5.5. To build without the window, add `-DLE_APP=OFF`.
+The first configure downloads raylib 5.5, Dear ImGui and rlImGui. To build without the window, add `-DLE_APP=OFF`.
 
 ## Run
     build/release/src/app/le_app
     build/release/src/app/le_app --load reference/dist/assets/worlds/ComputerZoo.json --speed max
 
+The panel on the right has the brushes, world, seed, save and load, and evolution controls.
+
 | Key or mouse | Action |
 |---|---|
+| Left / right button | paint / erase with the brush |
+| Middle drag, arrow keys | move around (left drag with the drag tool) |
+| Wheel | zoom |
+| F D G S | food, wall, kill and drag tools |
 | Space | pause / run |
 | . | one tick |
 | + - | faster / slower |
 | M | maximum speed on / off |
+| H | draw the world on / off |
+| Q | show / hide the panel |
+| A | fit the grid to the window |
+| B | clear all walls |
 | R | reset the world |
-| Wheel | zoom |
-| Drag, arrow keys | move around |
-| F | fit the grid to the window |
 | F11 | full screen |
-| H | help |
 | Ctrl+Q | quit |
 
-`le_app --help` lists the options. It needs OpenGL 3.3, and X11 or XWayland.
+`le_app --help` lists the options. On high-resolution screens try `--ui-scale 1.5`. The window needs OpenGL 3.3, and X11 or XWayland.
 
 Headless run: `build/release/src/cli/le_cli run --ticks 3000` (add `--random-orgs 100` to start with random creatures).
 

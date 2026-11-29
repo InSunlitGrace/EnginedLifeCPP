@@ -1,6 +1,7 @@
 # simulation only: no window or UI code belongs here
 add_library(le_core STATIC
     behaviours.cpp
+    brush.cpp
     brain.cpp
     cells.cpp
     generator.cpp

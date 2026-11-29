@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include <vector>
 #include <raylib.h>
 #include "app/view.hpp"
 #include "sim/runner.hpp"
@@ -9,8 +11,6 @@ namespace le::app{
 // its value into a colour. needs an open window for its whole life
 class GridRenderer{
 public:
-    static constexpr int kMaxSide=16384; // texture size limit of common GPUs
-
     GridRenderer(); // throws if the shader does not compile
     ~GridRenderer();
     GridRenderer(const GridRenderer&)=delete;
@@ -22,8 +22,15 @@ public:
     void draw(const View& view) const;
 
 private:
+    Texture2D makeTexture(std::vector<uint8_t>& bytes,int cols,int rows) const;
     Shader shader_{};
     Texture2D texture_{};
+    Texture2D zones_{};
+    Overlay overlay_=Overlay::none;
+    int zone_texture_location_=-1;
+    int zone_mode_location_=-1;
+    int above_location_=-1;
+    int below_location_=-1;
     int grid_size_location_=-1;
     int cell_pixels_location_=-1;
 };

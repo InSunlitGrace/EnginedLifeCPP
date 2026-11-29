@@ -33,8 +33,16 @@ struct FrameInfo{
     double ticks_per_second=0; // measured
     double rate=0; // the limit in ticks per second, 0 for none
     bool paused=false;
+    int season=-1; // current season, -1 while seasons have no effect
+    int season_ticks_left=0;
     std::string error; // why the simulation stopped, if it failed
 };
+
+// which zone map frames carry, if any
+enum class Overlay{none,fertility,mutation};
+
+// a zone multiplier in one byte: 128 is neutral, 255 the strongest, 0 none left
+uint8_t packZone(double value,double max);
 
 // a copy of what a viewer needs, so it never touches the running world
 struct Frame{
@@ -42,11 +50,14 @@ struct Frame{
     int rows=0;
     std::vector<uint8_t> cells; // packCell values, row by row
     std::vector<uint8_t> dirty; // per row: set by takeFrame, cleared by the viewer
+    Overlay overlay=Overlay::none;
+    std::vector<uint8_t> zones; // packZone values like cells, empty without an overlay
     FrameInfo info;
 };
 
 // owns a world and ticks it on a separate thread. every public function is safe to
-// call from another thread. requests are carried out in order, between ticks
+// call from another thread. requests are carried out in order, between ticks. one
+// that follows a step waits for the step to finish
 class Runner{
 public:
     // starts paused or running at the given rate (ticks per second, 0 for no limit)
@@ -63,6 +74,7 @@ public:
     // pauses, then advances this many ticks
     void step(int count=1);
     void setRate(double ticks_per_second);
+    void setOverlay(Overlay overlay);
 
     // asks for a new frame, prepared when the current tick ends
     void requestFrame();
@@ -85,10 +97,12 @@ private:
     bool paused_;
     double rate_;
     int steps_=0;
+    Overlay overlay_=Overlay::none;
     double measured_rate_=0;
     Clock::time_point next_tick_;
     std::string error_;
     std::vector<uint8_t> row_; // scratch for publish()
+    std::vector<uint8_t> zone_row_;
 
     // shared, guarded by mutex_
     std::mutex mutex_;

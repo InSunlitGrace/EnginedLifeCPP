@@ -69,7 +69,7 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
 - [x] **7. Data (M)**: fossil record, world/organism/controls save and load compatible with JS files.
 - [x] **8. Speed pass (M)**: perf profiling, memory layout, PGO, fast mode. Done: hashes unchanged in parity mode; speed compared with Part 0.
 - [x] **9. Window (M)**: raylib app, palette shader, zoom/pan, pause, speed, max-speed mode, simulation thread.
-- [ ] **10. Controls (L)**: sidebar with all sections and per-cell rules, seed controls, brushes (shape, size, intensity), zone overlays, file dialogs.
+- [x] **10. Controls (L)**: sidebar with all sections and per-cell rules, seed controls, brushes (shape, size, intensity), zone overlays, file dialogs.
 - [ ] **11. Creature editor (M)**: floating window, any grid size, paint, rotate, brain table, load/save/drop.
 - [ ] **12. Stats (M)**: population, species, mutation and organism-structure plots, plus the cell contribution table.
 - [ ] **13. Release (S)**: icons, .desktop file, community creations, .deb through CPack or an AppImage.
@@ -168,3 +168,19 @@ No spaces around = + - * / in code.
 - Change the world only through `Runner::post`. Anything the sidebar displays should be added to `FrameInfo`.
 - Left drag currently pans. Brushes will take the left button.
 - Zones need a second array in `Frame` and a second texture sampler.
+
+### Part 10
+- Dear ImGui 1.92.5 with rlImGui (pinned commit), fetched by CMake. `src/app`: `sidebar` (all controls), `file_dialog`, `grid_renderer` (second texture for the zone maps).
+- `src/sim/session` holds every control action without any window code, so the tests cover it. The interface thread owns a copy of the settings and sends it with `apply`.
+- `src/core/brush` paints like the JavaScript brushes. Intensity uses a separate generator, so painting does not move the simulation's random sequence by itself.
+- Numbers reach the simulation only when an edit is finished and are limited to the panel's ranges. Values from loaded files stay as they are until edited.
+- Differences from the JavaScript: no grid cell size setting (zoom instead), speed up to 1000 or unlimited, A fits the view, R resets, the file browser is built in.
+- Parity hashes are unchanged. Tests pass in release, debug and profile-guided builds; the thread sanitizer reported nothing on the runner and session tests.
+- Tested on a virtual display with software OpenGL, not on a real GPU.
+
+### Notes for Part 11
+- Z, X and C are free for the editor hotkeys. The editor window can be another ImGui window drawn from `Sidebar` or beside it.
+- `World::spawn` places a prototype. Dropping an organism needs a `Session` action that posts it to the simulation.
+- Organism save and load are in `src/io`. `FileDialog` handles choosing the file.
+- Clicking an organism to copy it needs a request that returns its data from the simulation thread (`post`, then `wait`).
+- While a dialog is open (`Sidebar::busy`) the main window ignores keys and the grid.

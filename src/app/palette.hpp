@@ -25,5 +25,10 @@ inline constexpr std::array<uint32_t,kCellTypes> kCellColours={
     0xFFB3C7  // regrower
 };
 inline constexpr uint32_t kEyeSlitColour=0x0E1318;
+// zone map tints above and below neutral (reference/src/Grid/ZoneMaps.js)
+inline constexpr uint32_t kFertileColour=0x3CFF3C;
+inline constexpr uint32_t kBarrenColour=0xFF3C28;
+inline constexpr uint32_t kMutableColour=0xFF28DC;
+inline constexpr uint32_t kStableColour=0x28C8FF;
 
 }

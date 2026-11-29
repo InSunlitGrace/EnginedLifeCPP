@@ -1,5 +1,6 @@
 #include "sim/runner.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <utility>
@@ -10,6 +11,13 @@ namespace{
 // a slow simulation forgets ticks it is this far behind on, instead of rushing later
 constexpr auto kMaxLag=std::chrono::milliseconds(250);
 constexpr auto kMeasureEvery=std::chrono::seconds(1);
+}
+
+uint8_t packZone(double value,double max){
+    // rounded away from neutral, so a faint zone still shows
+    if(value>1)
+        return static_cast<uint8_t>(128+std::ceil(std::min((value-1)/(max-1),1.0)*127));
+    return static_cast<uint8_t>(128-std::ceil(std::clamp(1-value,0.0,1.0)*128));
 }
 
 Runner::Runner(std::unique_ptr<World> world,bool paused,double rate)
@@ -79,6 +87,10 @@ void Runner::setRate(double ticks_per_second){
     });
 }
 
+void Runner::setOverlay(Overlay overlay){
+    send([this,overlay]{overlay_=overlay;});
+}
+
 void Runner::requestFrame(){
     {
         const std::lock_guard lock(mutex_);
@@ -101,18 +113,22 @@ bool Runner::takeFrame(Frame& frame){
     if(!fresh_)
         return false;
     fresh_=false;
-    const bool resized=frame.cols!=shared_.cols||frame.rows!=shared_.rows;
+    const bool resized=frame.cols!=shared_.cols||frame.rows!=shared_.rows||frame.overlay!=shared_.overlay;
     if(resized){
         frame.cols=shared_.cols;
         frame.rows=shared_.rows;
         frame.cells.assign(shared_.cells.size(),0);
         frame.dirty.assign(shared_.rows,0);
+        frame.overlay=shared_.overlay;
+        frame.zones.assign(shared_.zones.size(),128);
     }
     const size_t width=static_cast<size_t>(shared_.cols);
     for(int r=0;r<shared_.rows;r++){
         if(!shared_.dirty[r]&&!resized)
             continue;
         std::memcpy(&frame.cells[r*width],&shared_.cells[r*width],width);
+        if(!shared_.zones.empty())
+            std::memcpy(&frame.zones[r*width],&shared_.zones[r*width],width);
         frame.dirty[r]=1;
         shared_.dirty[r]=0;
     }
@@ -125,14 +141,17 @@ void Runner::publish(){
     const int cols=grid.cols();
     const int rows=grid.rows();
     const size_t width=static_cast<size_t>(cols);
-    const bool resized=shared_.cols!=cols||shared_.rows!=rows;
+    const bool resized=shared_.cols!=cols||shared_.rows!=rows||shared_.overlay!=overlay_;
     if(resized){
         shared_.cols=cols;
         shared_.rows=rows;
         shared_.cells.assign(width*rows,0);
         shared_.dirty.assign(rows,0);
+        shared_.overlay=overlay_;
+        shared_.zones.assign(overlay_==Overlay::none?0:width*rows,128);
     }
     row_.resize(width);
+    zone_row_.resize(width);
     static_assert(sizeof(CellType)==1);
     for(int r=0;r<rows;r++){
         const size_t first=grid.index(0,r);
@@ -152,6 +171,18 @@ void Runner::publish(){
             std::memcpy(kept,row_.data(),width);
             shared_.dirty[r]=1;
         }
+        if(overlay_==Overlay::none)
+            continue;
+        const bool fertility=overlay_==Overlay::fertility;
+        for(int c=0;c<cols;c++){
+            zone_row_[c]=packZone(fertility?grid.fertility(first+c):grid.mutation(first+c),
+                (fertility?kMaxFertility:kMaxMutation)/100.0);
+        }
+        uint8_t* const zones=&shared_.zones[r*width];
+        if(resized||std::memcmp(zones,zone_row_.data(),width)!=0){
+            std::memcpy(zones,zone_row_.data(),width);
+            shared_.dirty[r]=1;
+        }
     }
     FrameInfo& info=shared_.info;
     info.ticks=world_->ticks();
@@ -163,6 +194,9 @@ void Runner::publish(){
     info.ticks_per_second=paused_?0:measured_rate_;
     info.rate=rate_;
     info.paused=paused_;
+    const SeasonState season=world_->season();
+    info.season=season.index;
+    info.season_ticks_left=season.ticks_left;
     info.error=error_;
     fresh_=true;
 }
@@ -174,7 +208,6 @@ void Runner::fail(const char* why){
 }
 
 void Runner::loop(){
-    std::deque<std::function<void()>> batch;
     auto measured_from=Clock::now();
     int measured_ticks=0;
     while(true){
@@ -193,19 +226,19 @@ void Runner::loop(){
             attention_=false;
             if(stop_)
                 break;
-            batch.swap(requests_);
-            if(!batch.empty()){
+            // those waiting now. a step request holds back the ones behind it until
+            // its ticks are done, so that everything happens in the order asked
+            for(size_t left=requests_.size();left>0&&steps_==0;left--){
+                const auto request=std::move(requests_.front());
+                requests_.pop_front();
                 // loading or resetting can be slow, so viewers are not kept waiting
                 lock.unlock();
-                for(const auto& request:batch){
-                    try{
-                        request();
-                    }
-                    catch(const std::exception& error){
-                        fail(error.what());
-                    }
+                try{
+                    request();
                 }
-                batch.clear();
+                catch(const std::exception& error){
+                    fail(error.what());
+                }
                 lock.lock();
             }
             if(frame_wanted_){
@@ -241,8 +274,14 @@ void Runner::loop(){
         }
         if(due){
             try{
+                const bool alive=world_->population()>0;
                 world_->tick();
                 measured_ticks++;
+                if(world_->auto_pause&&alive&&world_->population()==0){
+                    paused_=true;
+                    steps_=0;
+                    attention_=true;
+                }
             }
             catch(const std::exception& error){
                 fail(error.what());

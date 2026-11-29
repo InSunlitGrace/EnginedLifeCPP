@@ -6,17 +6,22 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 #include <raylib.h>
 #include <rlgl.h>
+#include <imgui.h>
+#include <rlImGui.h>
 #include "app/grid_renderer.hpp"
+#include "app/scale.hpp"
+#include "app/sidebar.hpp"
 #include "app/view.hpp"
 #include "cli/commands.hpp"
 #include "io/save.hpp"
-#include "sim/runner.hpp"
+#include "sim/session.hpp"
 
 namespace le::app{
 namespace{
@@ -28,7 +33,8 @@ constexpr const char* kUsage=
     "  --cols N --rows N    grid size of a new world (fits the window at 5 pixels a cell)\n"
     "  --speed N|max        ticks per second (60)\n"
     "  --paused             start paused\n"
-    "  --width N --height N window size (1280 800)\n"
+    "  --ui-scale X         size of the controls, 0.5 to 4 (1)\n"
+    "  --width N --height N window size (1360 800)\n"
     "  --screenshot file --frames N\n"
     "                       save a picture after N frames and quit\n";
 
@@ -44,10 +50,11 @@ struct Options{
     bool paused=false;
     int cols=0;
     int rows=0;
-    int width=1280;
+    int width=1360;
     int height=800;
     int speed=60;
     int frames=60;
+    float ui_scale=1;
 };
 
 Options parse(int argc,char** argv){
@@ -76,8 +83,13 @@ Options parse(int argc,char** argv){
                 throw std::invalid_argument("--speed takes a positive number or max");
         }
         else if(arg=="--paused")options.paused=true;
-        else if(arg=="--width")options.width=count(320);
-        else if(arg=="--height")options.height=count(200);
+        else if(arg=="--ui-scale"){
+            options.ui_scale=cli::number<float>(value());
+            if(!(options.ui_scale>=0.5f&&options.ui_scale<=4))
+                throw std::invalid_argument("--ui-scale takes a number from 0.5 to 4");
+        }
+        else if(arg=="--width")options.width=count(640);
+        else if(arg=="--height")options.height=count(400);
         else if(arg=="--screenshot")options.screenshot=value();
         else if(arg=="--frames")options.frames=count(1);
         else throw std::invalid_argument("unknown option "+std::string(arg));
@@ -89,7 +101,7 @@ std::unique_ptr<World> makeWorld(const Options& options){
     const uint32_t seed=options.has_seed?options.seed:Rng::newSeed();
     std::unique_ptr<World> world;
     if(options.load.empty()){
-        const int cols=options.cols?options.cols:options.width/5;
+        const int cols=options.cols?options.cols:std::max((options.width-static_cast<int>(Sidebar::kWidth*options.ui_scale))/5,World::kMinSize);
         const int rows=options.rows?options.rows:(options.height-kBarHeight)/5;
         world=std::make_unique<World>(cols,rows,seed);
         world->originOfLife();
@@ -100,9 +112,9 @@ std::unique_ptr<World> makeWorld(const Options& options){
         for(const auto& note:report.notes())
             std::fprintf(stderr,"%s\n",note.c_str());
     }
-    if(world->grid().cols()>GridRenderer::kMaxSide||world->grid().rows()>GridRenderer::kMaxSide)
+    if(world->grid().cols()>Session::kMaxSide||world->grid().rows()>Session::kMaxSide)
         throw std::runtime_error("the window can draw grids up to "+
-            std::to_string(GridRenderer::kMaxSide)+" cells a side");
+            std::to_string(Session::kMaxSide)+" cells a side");
     return world;
 }
 
@@ -134,7 +146,7 @@ void drawBar(const FrameInfo& info,int width,int height){
         info.paused?"PAUSED":"running",speed.c_str(),info.ticks_per_second,
         static_cast<unsigned long long>(info.ticks),info.population,info.species,info.largest,
         info.mutability,info.resets);
-    const char* hint="H: help";
+    const char* hint="Q: panel";
     // the larger text when the window is wide enough for it
     const int size=MeasureText(text,20)+MeasureText(hint,20)+40<=width?20:10;
     const int top=height-(kBarHeight+size)/2;
@@ -144,24 +156,34 @@ void drawBar(const FrameInfo& info,int width,int height){
         DrawText(TextFormat("Simulation stopped: %s",info.error.c_str()),10,10,20,RED);
 }
 
-void drawHelp(){
-    static constexpr std::array<std::array<const char*,2>,10> kKeys={{
-        {"Space","pause / run"},
-        {".","one tick"},
-        {"+  -","faster / slower"},
-        {"M","maximum speed on / off"},
-        {"R","reset the world"},
-        {"Wheel","zoom"},
-        {"Drag, arrows","move around"},
-        {"F","fit the grid to the window"},
-        {"F11","full screen"},
-        {"Ctrl+Q","quit"}}};
-    constexpr int kLine=26;
-    DrawRectangle(10,10,450,static_cast<int>(kKeys.size())*kLine+20,{0,0,0,215});
-    for(int i=0;i<static_cast<int>(kKeys.size());i++){
-        DrawText(kKeys[i][0],24,24+i*kLine,20,{255,214,110,255});
-        DrawText(kKeys[i][1],175,24+i*kLine,20,RAYWHITE);
+// the squares a stroke would cover
+void drawBrush(const View& view,const Controls& controls,Offset at){
+    const Brush& brush=controls.brush;
+    const float side=static_cast<float>(view.zoom);
+    const auto square=[&](int c,int r,int cells){
+        const Point corner=view.toScreen({static_cast<double>(c),static_cast<double>(r)});
+        return Rectangle{static_cast<float>(corner.x),static_cast<float>(corner.y),side*cells,side*cells};
+    };
+    if(brush.shape==BrushShape::square){
+        const Rectangle area=square(at.c-brush.size,at.r-brush.size,brush.size*2+1);
+        DrawRectangleRec(area,{255,255,255,30});
+        DrawRectangleLinesEx(area,1,{255,255,255,140});
+        return;
     }
+    for(const Offset part:brush.offsets())
+        DrawRectangleRec(square(at.c+part.c,at.r+part.r,1),{255,255,255,50});
+}
+
+// the grid positions from one to another, leaving out the first
+std::vector<Offset> line(Offset from,Offset to){
+    const int steps=std::max(std::abs(to.c-from.c),std::abs(to.r-from.r));
+    std::vector<Offset> points;
+    points.reserve(steps);
+    for(int i=1;i<=steps;i++){
+        points.push_back({from.c+static_cast<int>(std::lround(static_cast<double>(to.c-from.c)*i/steps)),
+            from.r+static_cast<int>(std::lround(static_cast<double>(to.r-from.r)*i/steps))});
+    }
+    return points;
 }
 
 // closes the window when it goes out of scope, after everything that draws
@@ -182,19 +204,36 @@ struct Window{
     ~Window(){CloseWindow();}
 };
 
+// the interface library, for as long as the window is open
+struct Interface{
+    explicit Interface(float scale){
+        rlImGuiSetup(true);
+        ImGui::GetIO().IniFilename=nullptr; // the layout is fixed, so nothing to remember
+        ImGui::GetStyle().ScaleAllSizes(scale);
+        ImGui::GetStyle().FontScaleMain=scale;
+    }
+    ~Interface(){rlImGuiShutdown();}
+};
+
 void run(const Options& options){
     auto world=makeWorld(options);
     const Window window(options.width,options.height);
+    const Interface interface(options.ui_scale);
     GridRenderer renderer;
-    Runner runner(std::move(world),options.paused,options.speed);
+    Session session(std::move(world),options.paused,options.speed);
 
+    Controls controls;
+    controls.speed=options.speed;
+    controls.limited_speed=options.speed?options.speed:60;
+    controls.fit_view=true;
+    Sidebar sidebar(session,controls);
     Frame frame;
     View view;
-    int speed=options.speed;
-    int limited_speed=speed?speed:60; // where M returns to
     int shown_cols=0,shown_rows=0;
-    bool help=false;
     bool dragging=false;
+    bool erasing=false;
+    std::optional<Offset> stroke; // where the current stroke last painted
+    int target_fps=60;
 
     for(int drawn=0;!WindowShouldClose();drawn++){
         const int width=GetScreenWidth();
@@ -203,70 +242,124 @@ void run(const Options& options){
         if(control&&IsKeyPressed(KEY_Q))
             break;
 
-        if(IsKeyPressed(KEY_SPACE))
-            runner.togglePause();
-        if(pressed(KEY_PERIOD))
-            runner.step();
-        int change=0;
-        if(pressed(KEY_EQUAL)||pressed(KEY_KP_ADD))change=1;
-        if(pressed(KEY_MINUS)||pressed(KEY_KP_SUBTRACT))change=-1;
-        if(change!=0||IsKeyPressed(KEY_M)){
-            if(change!=0)
-                speed=changeSpeed(speed,change);
-            else
-                speed=speed?0:limited_speed;
-            if(speed!=0)
-                limited_speed=speed;
-            runner.setRate(speed);
+        // whether the interface is using the keyboard or mouse, as of the last frame
+        const ImGuiIO& io=ImGui::GetIO();
+        const bool keys=!control&&!io.WantTextInput&&!sidebar.busy();
+        if(keys){
+            if(IsKeyPressed(KEY_SPACE))
+                session.runner().togglePause();
+            if(pressed(KEY_PERIOD))
+                session.runner().step();
+            if(pressed(KEY_EQUAL)||pressed(KEY_KP_ADD))
+                sidebar.setSpeed(changeSpeed(controls.speed,1));
+            if(pressed(KEY_MINUS)||pressed(KEY_KP_SUBTRACT))
+                sidebar.setSpeed(changeSpeed(controls.speed,-1));
+            if(IsKeyPressed(KEY_M))
+                sidebar.setSpeed(controls.speed?0:controls.limited_speed);
+            if(IsKeyPressed(KEY_F))sidebar.selectTool(Tool::food);
+            if(IsKeyPressed(KEY_D))sidebar.selectTool(Tool::wall);
+            if(IsKeyPressed(KEY_G))sidebar.selectTool(Tool::kill);
+            if(IsKeyPressed(KEY_S))sidebar.selectTool(Tool::drag);
+            if(IsKeyPressed(KEY_A))controls.fit_view=true;
+            if(IsKeyPressed(KEY_H))controls.draw_world=!controls.draw_world;
+            if(IsKeyPressed(KEY_Q))controls.show_panel=!controls.show_panel;
+            if(IsKeyPressed(KEY_B))sidebar.clearWalls();
+            if(IsKeyPressed(KEY_R))sidebar.askReset();
+            if(IsKeyPressed(KEY_F11))ToggleBorderlessWindowed();
         }
-        if(IsKeyPressed(KEY_R))
-            runner.post([](World& w){w.reset();});
-        if(IsKeyPressed(KEY_H)||IsKeyPressed(KEY_F1))
-            help=!help;
-        if(IsKeyPressed(KEY_F11))
-            ToggleBorderlessWindowed();
 
         // the newest picture of the world, then ask for the next one
-        if(runner.takeFrame(frame))
-            renderer.upload(frame);
-        runner.requestFrame();
+        session.runner().takeFrame(frame);
+        if(controls.draw_world)
+            renderer.upload(frame); // only rows that changed since the last upload
+        session.runner().requestFrame();
+        // fewer redraws leave the simulation more time
+        const int wanted_fps=controls.draw_world?60:20;
+        if(wanted_fps!=target_fps){
+            target_fps=wanted_fps;
+            SetTargetFPS(target_fps);
+        }
 
-        view.width=width;
+        const float panel=controls.show_panel?scaled(Sidebar::kWidth):0;
+        view.width=std::max(width-panel,1.0f);
         view.height=std::max(height-kBarHeight,1);
-        if(frame.cols!=shown_cols||frame.rows!=shown_rows||IsKeyPressed(KEY_F)){
+        if(frame.cols>0&&(frame.cols!=shown_cols||frame.rows!=shown_rows||controls.fit_view)){
             shown_cols=frame.cols;
             shown_rows=frame.rows;
-            if(frame.cols>0)
-                view.fit(frame.cols,frame.rows);
+            controls.fit_view=false;
+            view.fit(frame.cols,frame.rows);
         }
+
         const Vector2 mouse=GetMousePosition();
+        const bool in_view=mouse.x>=0&&mouse.y>=0&&mouse.x<view.width&&mouse.y<view.height;
+        const bool over_grid=in_view&&!io.WantCaptureMouse&&!sidebar.busy();
         const float wheel=GetMouseWheelMove();
-        if(wheel!=0)
+        if(wheel!=0&&over_grid)
             view.zoomAt({mouse.x,mouse.y},std::pow(1.2,wheel));
-        bool clicked=false,held=false;
-        for(const int button:{MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE}){
-            clicked=clicked||IsMouseButtonPressed(button);
-            held=held||IsMouseButtonDown(button);
-        }
-        if(clicked&&mouse.y<view.height)
+        const Point under=view.toGrid({mouse.x,mouse.y});
+        const Offset square{static_cast<int>(std::floor(under.x)),static_cast<int>(std::floor(under.y))};
+
+        const bool drag_tool=controls.tool==Tool::drag;
+        if(over_grid&&(IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)||
+                (drag_tool&&(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)))))
             dragging=true;
-        if(dragging&&held){
+        if(dragging&&(IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)||
+                (drag_tool&&(IsMouseButtonDown(MOUSE_BUTTON_LEFT)||IsMouseButtonDown(MOUSE_BUTTON_RIGHT))))){
             const Vector2 moved=GetMouseDelta();
             view.drag(moved.x,moved.y);
         }
         else
             dragging=false;
-        const double pan=600*GetFrameTime();
-        view.drag((IsKeyDown(KEY_LEFT)-IsKeyDown(KEY_RIGHT))*pan,(IsKeyDown(KEY_UP)-IsKeyDown(KEY_DOWN))*pan);
+
+        if(!drag_tool&&controls.draw_world){
+            const bool left=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+            const bool right=IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+            if(over_grid&&(left||right)){
+                erasing=right;
+                stroke=square;
+                session.paint(controls.tool,erasing,{square},controls.brush);
+            }
+            else if(stroke&&IsMouseButtonDown(erasing?MOUSE_BUTTON_RIGHT:MOUSE_BUTTON_LEFT)){
+                // nothing is painted under the panel or the status bar
+                if(in_view&&(square.c!=stroke->c||square.r!=stroke->r)){
+                    session.paint(controls.tool,erasing,line(*stroke,square),controls.brush);
+                    stroke=square;
+                }
+            }
+            else
+                stroke.reset();
+        }
+        else
+            stroke.reset();
+
+        if(keys&&!io.WantCaptureKeyboard){
+            const double pan=600*GetFrameTime();
+            view.drag((IsKeyDown(KEY_LEFT)-IsKeyDown(KEY_RIGHT))*pan,(IsKeyDown(KEY_UP)-IsKeyDown(KEY_DOWN))*pan);
+        }
         if(frame.cols>0)
             view.keepOnGrid(frame.cols,frame.rows);
 
         BeginDrawing();
         ClearBackground({40,46,56,255});
-        renderer.draw(view);
-        drawBar(frame.info,width,height);
-        if(help)
-            drawHelp();
+        if(controls.draw_world){
+            renderer.draw(view);
+            if(over_grid&&!drag_tool&&square.c>=0&&square.r>=0&&square.c<frame.cols&&square.r<frame.rows)
+                drawBrush(view,controls,square);
+        }
+        else
+            DrawText("Drawing is off (H)",20,20,20,{140,150,164,255});
+        drawBar(frame.info,static_cast<int>(view.width),height);
+        rlImGuiBegin();
+        if(!controls.show_panel){
+            ImGui::SetNextWindowPos({width-10.0f,10},ImGuiCond_Always,{1,0});
+            ImGui::Begin("show",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|
+                ImGuiWindowFlags_NoBackground);
+            if(ImGui::Button("Show panel"))
+                controls.show_panel=true;
+            ImGui::End();
+        }
+        sidebar.draw(frame.info,static_cast<float>(width),static_cast<float>(height));
+        rlImGuiEnd();
         const bool capture=!options.screenshot.empty()&&drawn+1>=options.frames;
         if(capture){
             // read the picture before it is swapped away

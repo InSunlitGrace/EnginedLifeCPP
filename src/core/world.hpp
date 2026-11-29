@@ -64,6 +64,15 @@ public:
     // matches the "life" hash printed by tools/jsref
     uint32_t lifeHash() const;
 
+    // kills the organism with this owner id, leaving food, as if it had died by itself
+    void kill(uint32_t owner){
+        if(pool_[owner].living)
+            die(owner);
+    }
+    // starts the random stream again, from a new seed if one is given
+    void restartRandom(){rng_.restart();}
+    void reseed(uint32_t seed){rng_.setSeed(seed);}
+
     // for editing the map. does not touch organisms, so only use it on cells without an owner
     void setCell(int c,int r,CellType type);
 
@@ -85,6 +94,8 @@ public:
     int cellSize() const{return cell_size_;} // screen pixels, kept for save files
 
     bool auto_reset=true; // start again after extinction
+    bool auto_pause=false; // stay empty instead, so a viewer can stop there
+    bool clear_walls_on_reset=false;
 
 private:
     friend class SaveAccess;

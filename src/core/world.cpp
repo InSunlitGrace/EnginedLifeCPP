@@ -133,9 +133,9 @@ void World::tick(){
                 order_[write++]=id;
         }
         order_.resize(write);
-        if(order_.empty()&&auto_reset){
+        if(order_.empty()&&auto_reset&&!auto_pause){
             resets_++;
-            reset();
+            reset(true,clear_walls_on_reset);
         }
     }
     if(params_.foodDropProb>0)
