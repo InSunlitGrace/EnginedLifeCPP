@@ -70,8 +70,8 @@ Size: S fits a short session, M a normal one, L should be split if tokens are lo
 - [x] **8. Speed pass (M)**: perf profiling, memory layout, PGO, fast mode. Done: hashes unchanged in parity mode; speed compared with Part 0.
 - [x] **9. Window (M)**: raylib app, palette shader, zoom/pan, pause, speed, max-speed mode, simulation thread.
 - [x] **10. Controls (L)**: sidebar with all sections and per-cell rules, seed controls, brushes (shape, size, intensity), zone overlays, file dialogs.
-- [ ] **11. Creature editor (M)**: floating window, any grid size, paint, rotate, brain table, load/save/drop.
-- [ ] **12. Stats (M)**: population, species, mutation and organism-structure plots, plus the cell contribution table.
+- [x] **11. Creature editor (M)**: floating window, any grid size, paint, rotate, brain table, load/save/drop.
+- [x] **12. Stats (M)**: population, species, mutation and organism-structure plots, plus the cell contribution table.
 - [ ] **13. Release (S)**: icons, .desktop file, community creations, .deb through CPack or an AppImage.
 - [ ] **14. Optional**: many headless worlds in parallel (easy, one per core). Multithreading one world (checkerboard chunks) is hard, changes results, and is worth it only if profiling shows a need.
 
@@ -184,3 +184,21 @@ No spaces around = + - * / in code.
 - Organism save and load are in `src/io`. `FileDialog` handles choosing the file.
 - Clicking an organism to copy it needs a request that returns its data from the simulation thread (`post`, then `wait`).
 - While a dialog is open (`Sidebar::busy`) the main window ignores keys and the grid.
+
+### Part 11
+- `src/core/design` holds the edited organism and its rules, so the tests cover them. `src/app/editor` is the window.
+- Picking, dropping and resetting go through `Session`. A drop is refused where the body does not fit, and a reset is refused, leaving the world as it is, if the body does not fit at the centre.
+- Dropped copies join the species with the same name. Changing a body gives it a new name. Renaming renames the world's species only if the design came from, or was dropped into, the world.
+- Differences from the JavaScript: the editor can always be edited (no edit mode), the grid can be 5 to 201 squares, and clicking an eye turns it.
+- `Dialogs` now owns the confirmations, notices and file browser used by the sidebar and the editor.
+
+### Part 12
+- The graphs are drawn with Dear ImGui (`src/app/plot`) instead of ImPlot, which avoids another dependency. They support zoom, hiding lines and a larger window.
+- The history is copied to the interface only when a new sample is added.
+- Parity hashes are unchanged. Tests pass in release, debug and profile-guided builds; the thread sanitizer reported nothing on the runner, session and editor tests.
+- Tested on a virtual display with software OpenGL, not on a real GPU.
+
+### Notes for Part 13
+- The app loads nothing from disk at startup; community creations are in `reference/dist/assets` and need an install location and a menu to load them.
+- The file browser starts in the working directory, which a desktop launcher may set to something unhelpful.
+- Release packages must be built without `-march=native`.

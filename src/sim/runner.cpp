@@ -53,6 +53,7 @@ void Runner::replace(std::unique_ptr<World> world){
     auto holder=std::make_shared<std::unique_ptr<World>>(std::move(world));
     send([this,holder]{
         world_=std::move(*holder);
+        history_.reset();
         error_.clear();
     });
 }
@@ -198,6 +199,15 @@ void Runner::publish(){
     info.season=season.index;
     info.season_ticks_left=season.ticks_left;
     info.error=error_;
+    const Species* top=world_->species().mostPopulous();
+    info.top_species=top?top->name:std::string();
+    info.top_population=top?top->population:0;
+    const History& history=world_->history();
+    if(!history_||history_version_!=history.version){
+        history_=std::make_shared<const std::vector<StatsPoint>>(history.points.begin(),history.points.end());
+        history_version_=history.version;
+    }
+    info.history=history_;
     fresh_=true;
 }
 

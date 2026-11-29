@@ -113,6 +113,79 @@ void Session::strikeMeteor(){
     runner_.post([c,r](World& world){world.strikeMeteor(c,r);});
 }
 
+std::optional<Design> Session::pick(Offset at,const Brush& brush){
+    std::optional<Design> found;
+    runner_.post([&](World& world){
+        const uint32_t id=world.organismNear(at,brush.offsets());
+        if(id==kNoOwner)
+            return;
+        const Organism& org=world.organismById(id);
+        found=Design::copyOf(org,world.species().get(org.species).name);
+    });
+    runner_.wait();
+    return found;
+}
+
+void Session::drop(const Design& design,std::vector<Offset> at){
+    runner_.post([design,at=std::move(at)](World& world){
+        Organism org=design.body;
+        for(const Offset& point:at){
+            org.c=point.c;
+            org.r=point.r;
+            world.drop(org,design.name);
+        }
+    });
+}
+
+bool Session::resetWith(const Design& design){
+    const int c=cols_/2;
+    const int r=rows_/2;
+    for(const auto& cell:design.body.anatomy.cells()){
+        if(c+cell.c<0||r+cell.r<0||c+cell.c>=cols_||r+cell.r>=rows_)
+            return false;
+    }
+    bool placed=false;
+    runner_.post([&](World& world){
+        world.restartRandom();
+        world.reset(false,world.clear_walls_on_reset);
+        Organism org=design.body;
+        org.c=c;
+        org.r=r;
+        placed=world.drop(org,design.name);
+    });
+    runner_.wait();
+    return placed;
+}
+
+bool Session::renameSpecies(const std::string& from,const std::string& to){
+    bool allowed=true;
+    runner_.post([&](World& world){
+        allowed=from==to||!world.species().has(to);
+        world.renameSpecies(from,to);
+    });
+    runner_.wait();
+    return allowed;
+}
+
+void Session::saveDesign(const std::string& path,const Design& design){
+    Json json=saveOrganism(design.body);
+    json["species_name"]=design.name;
+    writeJson(path,json);
+}
+
+Design Session::loadDesign(const std::string& path,LoadReport& report){
+    const Json json=readJson(path);
+    const Organism org=loadOrganism(json,report);
+    if(org.anatomy.size()==0&&org.lost.empty())
+        throw std::runtime_error("this organism has no cells");
+    std::string name;
+    if(json.contains("species_name")&&json.at("species_name").is_string())
+        name=json.at("species_name").get<std::string>();
+    if(name.empty())
+        name=speciesName(hand_.nextU32());
+    return Design::copyOf(org,std::move(name));
+}
+
 void Session::saveWorld(const std::string& path){
     Json json;
     std::exception_ptr failure;

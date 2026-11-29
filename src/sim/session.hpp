@@ -1,8 +1,10 @@
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "core/brush.hpp"
+#include "core/design.hpp"
 #include "core/noise.hpp"
 #include "io/save.hpp"
 #include "sim/runner.hpp"
@@ -47,6 +49,24 @@ public:
     void randomizeWalls();
     void clearWalls();
     void strikeMeteor(); // somewhere random
+
+    // the creature editor
+    // a copy of the organism at or nearest this position under the brush
+    std::optional<Design> pick(Offset at,const Brush& brush);
+    // a copy of the design at each of these positions where it fits, facing up
+    void drop(const Design& design,std::vector<Offset> at);
+    // removes all life, then drops the design in the middle. false if it could not be
+    // placed there. a design too large for the grid leaves the world as it was
+    bool resetWith(const Design& design);
+    // renames a living species. false if another one already has the new name
+    bool renameSpecies(const std::string& from,const std::string& to);
+    // organism files, the same as the JavaScript ones. both throw on failure
+    static void saveDesign(const std::string& path,const Design& design);
+    Design loadDesign(const std::string& path,LoadReport& report);
+    // a new random design, or a single mouth
+    Design randomDesign(){return Design::random(hand_,TypeLists{});}
+    Design basicDesign(){return Design::basic(hand_);}
+    Rng& names(){return hand_;} // for naming edited designs
 
     // files. these throw on failure and then change nothing
     void saveWorld(const std::string& path);

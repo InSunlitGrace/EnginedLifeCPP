@@ -1,36 +1,22 @@
 #pragma once
-#include <functional>
 #include <string>
-#include "app/file_dialog.hpp"
-#include "core/brush.hpp"
+#include "app/controls.hpp"
+#include "app/dialogs.hpp"
+#include "app/editor.hpp"
+#include "app/stats_view.hpp"
 #include "sim/session.hpp"
 
 namespace le::app{
 
-// what the controls and the main window share
-struct Controls{
-    Tool tool=Tool::food;
-    Brush brush;
-    Overlay overlay=Overlay::none;
-    int speed=60; // ticks per second, 0 for unlimited
-    int limited_speed=60; // where unlimited returns to
-    bool draw_world=true;
-    bool show_panel=true;
-    bool fit_view=false; // asks the window to show the whole grid
-};
-
-// the panel of controls on the right, with its dialogs
+// the panel of controls on the right
 class Sidebar{
 public:
     static constexpr float kWidth=370;
 
-    Sidebar(Session& session,Controls& controls);
+    Sidebar(Session& session,Controls& controls,Dialogs& dialogs,Editor& editor);
 
     // call between rlImGuiBegin and rlImGuiEnd
     void draw(const FrameInfo& info,float width,float height);
-    // true while a dialog has the user's attention
-    bool busy() const;
-
     void setSpeed(int speed);
     void setOverlay(Overlay overlay);
     void selectTool(Tool tool);
@@ -39,20 +25,12 @@ public:
     void clearWalls(){session_.clearWalls();}
 
 private:
-    enum class Pending{none,load_world,save_world,load_controls,save_controls};
-
-    void ask(std::string question,std::function<void()> action);
-    // runs an action and shows what went wrong, if anything
-    void attempt(const std::function<void()>& action);
-    void choose(Pending purpose,const char* title,bool saving,const char* name);
-
     void simulation(const FrameInfo& info);
     void brushes();
     void world(const FrameInfo& info);
     void evolution(const FrameInfo& info);
     void noise(const char* name,NoiseSettings& settings,bool walls);
-    void about(const FrameInfo& info);
-    void dialogs();
+    void about();
 
     // widgets for one setting. true when the user finished changing it
     bool number(const char* label,int& value,int min,int max,const char* hint=nullptr);
@@ -62,11 +40,9 @@ private:
 
     Session& session_;
     Controls& controls_;
-    FileDialog files_;
-    Pending pending_=Pending::none;
-    std::string question_;
-    std::function<void()> action_;
-    std::string message_; // an error or a report to show
+    Dialogs& dialogs_;
+    Editor& editor_;
+    StatsView stats_;
     bool load_controls_too_=true;
     int grid_size_[2];
     int random_organisms_=100;

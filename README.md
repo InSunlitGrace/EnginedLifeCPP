@@ -17,7 +17,11 @@ The first configure downloads raylib 5.5, Dear ImGui and rlImGui. To build witho
     build/release/src/app/le_app
     build/release/src/app/le_app --load reference/dist/assets/worlds/ComputerZoo.json --speed max
 
-The panel on the right has the brushes, world, seed, save and load, and evolution controls.
+The panel on the right has the brushes, world, seed, save and load, evolution controls and statistics.
+
+The creature editor (X, or the Editor button) is a floating window. Paint an organism with the left button, erase with the right, and click an eye to turn it. It can copy an organism from the world, drop copies into it, reset the world with it, and save or load organism files.
+
+In the graphs, drag to zoom, double click to see everything again, and click a name to hide its line.
 
 | Key or mouse | Action |
 |---|---|
@@ -25,6 +29,9 @@ The panel on the right has the brushes, world, seed, save and load, and evolutio
 | Middle drag, arrow keys | move around (left drag with the drag tool) |
 | Wheel | zoom |
 | F D G S | food, wall, kill and drag tools |
+| X | creature editor |
+| Z | click an organism to copy it into the editor |
+| C | drop the edited organism into the world |
 | Space | pause / run |
 | . | one tick |
 | + - | faster / slower |

@@ -1,6 +1,7 @@
 #include "core/world.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <utility>
 #include "core/generator.hpp"
@@ -63,13 +64,47 @@ bool World::spawn(const Organism& prototype){
     if(prototype.anatomy.size()==0||
        !isClear(prototype,kUnplaced,prototype.c,prototype.r,Direction::up))
         return false;
+    const uint32_t id=place(prototype);
+    pool_[id].species=species_.create(pool_[id].anatomy,ticks_,rng_);
+    return true;
+}
+
+bool World::drop(const Organism& prototype,const std::string& name){
+    // lost cells come back, so they need room too
+    Organism complete;
+    complete.inherit(prototype);
+    if(complete.anatomy.size()==0||
+       !isClear(complete,kUnplaced,prototype.c,prototype.r,Direction::up))
+        return false;
+    const uint32_t id=place(prototype);
+    pool_[id].species=species_.join(name,pool_[id].anatomy,ticks_);
+    return true;
+}
+
+uint32_t World::place(const Organism& prototype){
     child_.reset(params_.rotationEnabled);
     child_.inherit(prototype);
     child_.c=prototype.c;
     child_.r=prototype.r;
-    const uint32_t id=addChild();
-    pool_[id].species=species_.create(pool_[id].anatomy,ticks_,rng_);
-    return true;
+    return addChild();
+}
+
+uint32_t World::organismNear(Offset at,const std::vector<Offset>& offsets) const{
+    uint32_t nearest=kNoOwner;
+    int best=0;
+    for(const Offset offset:offsets){
+        const int c=at.c+offset.c;
+        const int r=at.r+offset.r;
+        if(!grid_.inBounds(c,r))
+            continue;
+        const uint32_t owner=grid_.owner(grid_.index(c,r));
+        const int distance=std::abs(offset.c)+std::abs(offset.r);
+        if(owner!=kNoOwner&&pool_[owner].living&&(nearest==kNoOwner||distance<best)){
+            nearest=owner;
+            best=distance;
+        }
+    }
+    return nearest;
 }
 
 void World::spawnRandom(int count){

@@ -28,6 +28,14 @@ public:
         slots_[id].population++;
         slots_[id].cumulative_population++;
     }
+    // adds a member to the living species of this name, starting it if there is none
+    uint32_t join(const std::string& name,const Anatomy& anatomy,uint64_t tick);
+    // false if there is no such species or the new name is taken or empty
+    bool rename(const std::string& from,const std::string& to);
+    // true if a living species has this name
+    bool has(const std::string& name) const{return find(name)>=0;}
+    // the one with the most members, the oldest of those when tied. null if none
+    const Species* mostPopulous() const;
     // frees the species when its last member goes
     void removeMember(uint32_t id);
     void clear();
@@ -46,6 +54,8 @@ public:
 private:
     std::vector<Species> slots_;
     uint32_t allocate();
+    // the living species of this name, or -1
+    int64_t find(const std::string& name) const;
 
     std::vector<uint32_t> free_;
     std::vector<bool> used_;

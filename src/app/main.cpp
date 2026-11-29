@@ -16,6 +16,8 @@
 #include <imgui.h>
 #include <rlImGui.h>
 #include "app/grid_renderer.hpp"
+#include "app/line.hpp"
+#include "app/palette.hpp"
 #include "app/scale.hpp"
 #include "app/sidebar.hpp"
 #include "app/view.hpp"
@@ -174,19 +176,18 @@ void drawBrush(const View& view,const Controls& controls,Offset at){
         DrawRectangleRec(square(at.c+part.c,at.r+part.r,1),{255,255,255,50});
 }
 
-// the grid positions from one to another, leaving out the first
-std::vector<Offset> line(Offset from,Offset to){
-    const int steps=std::max(std::abs(to.c-from.c),std::abs(to.r-from.r));
-    std::vector<Offset> points;
-    points.reserve(steps);
-    for(int i=1;i<=steps;i++){
-        points.push_back({from.c+static_cast<int>(std::lround(static_cast<double>(to.c-from.c)*i/steps)),
-            from.r+static_cast<int>(std::lround(static_cast<double>(to.r-from.r)*i/steps))});
+// closes the window when it goes out of scope, after everything that draws
+// the organism that a click would drop
+void drawGhost(const View& view,const Design& design,Offset at){
+    const float side=static_cast<float>(view.zoom);
+    for(const BodyCell& cell:design.body.anatomy.cells()){
+        const Point corner=view.toScreen({static_cast<double>(at.c+cell.c),static_cast<double>(at.r+cell.r)});
+        const uint32_t rgb=kCellColours[typeIndex(cell.type)];
+        DrawRectangleRec({static_cast<float>(corner.x),static_cast<float>(corner.y),side,side},
+            {static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),150});
     }
-    return points;
 }
 
-// closes the window when it goes out of scope, after everything that draws
 struct Window{
     Window(int width,int height){
         // raylib crashes instead of failing when there is no display at all
@@ -226,13 +227,16 @@ void run(const Options& options){
     controls.speed=options.speed;
     controls.limited_speed=options.speed?options.speed:60;
     controls.fit_view=true;
-    Sidebar sidebar(session,controls);
+    Dialogs dialogs;
+    Editor editor(session,controls,dialogs);
+    Sidebar sidebar(session,controls,dialogs,editor);
     Frame frame;
     View view;
     int shown_cols=0,shown_rows=0;
     bool dragging=false;
     bool erasing=false;
     std::optional<Offset> stroke; // where the current stroke last painted
+    WorldAction stroke_action=WorldAction::brush;
     int target_fps=60;
 
     for(int drawn=0;!WindowShouldClose();drawn++){
@@ -244,7 +248,7 @@ void run(const Options& options){
 
         // whether the interface is using the keyboard or mouse, as of the last frame
         const ImGuiIO& io=ImGui::GetIO();
-        const bool keys=!control&&!io.WantTextInput&&!sidebar.busy();
+        const bool keys=!control&&!io.WantTextInput&&!dialogs.busy();
         if(keys){
             if(IsKeyPressed(KEY_SPACE))
                 session.runner().togglePause();
@@ -260,6 +264,15 @@ void run(const Options& options){
             if(IsKeyPressed(KEY_D))sidebar.selectTool(Tool::wall);
             if(IsKeyPressed(KEY_G))sidebar.selectTool(Tool::kill);
             if(IsKeyPressed(KEY_S))sidebar.selectTool(Tool::drag);
+            if(IsKeyPressed(KEY_X)){
+                editor.show();
+                controls.action=WorldAction::brush;
+            }
+            if(IsKeyPressed(KEY_Z)){
+                editor.show();
+                controls.action=WorldAction::pick;
+            }
+            if(IsKeyPressed(KEY_C))controls.action=WorldAction::drop;
             if(IsKeyPressed(KEY_A))controls.fit_view=true;
             if(IsKeyPressed(KEY_H))controls.draw_world=!controls.draw_world;
             if(IsKeyPressed(KEY_Q))controls.show_panel=!controls.show_panel;
@@ -292,14 +305,15 @@ void run(const Options& options){
 
         const Vector2 mouse=GetMousePosition();
         const bool in_view=mouse.x>=0&&mouse.y>=0&&mouse.x<view.width&&mouse.y<view.height;
-        const bool over_grid=in_view&&!io.WantCaptureMouse&&!sidebar.busy();
+        const bool over_grid=in_view&&!io.WantCaptureMouse&&!dialogs.busy();
         const float wheel=GetMouseWheelMove();
         if(wheel!=0&&over_grid)
             view.zoomAt({mouse.x,mouse.y},std::pow(1.2,wheel));
         const Point under=view.toGrid({mouse.x,mouse.y});
         const Offset square{static_cast<int>(std::floor(under.x)),static_cast<int>(std::floor(under.y))};
 
-        const bool drag_tool=controls.tool==Tool::drag;
+        const bool brushing=controls.action==WorldAction::brush;
+        const bool drag_tool=brushing&&controls.tool==Tool::drag;
         if(over_grid&&(IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)||
                 (drag_tool&&(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)))))
             dragging=true;
@@ -312,22 +326,34 @@ void run(const Options& options){
             dragging=false;
 
         if(!drag_tool&&controls.draw_world){
+            // erasing is only for brushes
             const bool left=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-            const bool right=IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+            const bool right=brushing&&IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+            std::vector<Offset> touched;
             if(over_grid&&(left||right)){
                 erasing=right;
                 stroke=square;
-                session.paint(controls.tool,erasing,{square},controls.brush);
+                stroke_action=controls.action;
+                touched={square};
             }
-            else if(stroke&&IsMouseButtonDown(erasing?MOUSE_BUTTON_RIGHT:MOUSE_BUTTON_LEFT)){
-                // nothing is painted under the panel or the status bar
+            else if(stroke&&stroke_action==controls.action&&
+                    IsMouseButtonDown(erasing?MOUSE_BUTTON_RIGHT:MOUSE_BUTTON_LEFT)){
+                // nothing happens under the panel or the status bar
                 if(in_view&&(square.c!=stroke->c||square.r!=stroke->r)){
-                    session.paint(controls.tool,erasing,line(*stroke,square),controls.brush);
+                    touched=line(*stroke,square);
                     stroke=square;
                 }
             }
             else
                 stroke.reset();
+            if(!touched.empty()){
+                if(brushing)
+                    session.paint(controls.tool,erasing,std::move(touched),controls.brush);
+                else if(controls.action==WorldAction::drop)
+                    editor.drop(std::move(touched));
+                else if(left&&over_grid) // one organism per click
+                    editor.pick(square);
+            }
         }
         else
             stroke.reset();
@@ -343,8 +369,12 @@ void run(const Options& options){
         ClearBackground({40,46,56,255});
         if(controls.draw_world){
             renderer.draw(view);
-            if(over_grid&&!drag_tool&&square.c>=0&&square.r>=0&&square.c<frame.cols&&square.r<frame.rows)
-                drawBrush(view,controls,square);
+            if(over_grid&&!drag_tool&&square.c>=0&&square.r>=0&&square.c<frame.cols&&square.r<frame.rows){
+                if(controls.action==WorldAction::drop)
+                    drawGhost(view,editor.design(),square);
+                else
+                    drawBrush(view,controls,square);
+            }
         }
         else
             DrawText("Drawing is off (H)",20,20,20,{140,150,164,255});
@@ -359,6 +389,8 @@ void run(const Options& options){
             ImGui::End();
         }
         sidebar.draw(frame.info,static_cast<float>(width),static_cast<float>(height));
+        editor.draw(view.width,static_cast<float>(height));
+        dialogs.draw();
         rlImGuiEnd();
         const bool capture=!options.screenshot.empty()&&drawn+1>=options.frames;
         if(capture){

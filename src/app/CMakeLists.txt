@@ -32,5 +32,6 @@ target_include_directories(le_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${rlimgui_
 target_compile_definitions(le_imgui PUBLIC NO_FONT_AWESOME)
 target_link_libraries(le_imgui PUBLIC raylib)
 
-add_executable(le_app file_dialog.cpp grid_renderer.cpp main.cpp sidebar.cpp)
+add_executable(le_app dialogs.cpp editor.cpp file_dialog.cpp grid_renderer.cpp main.cpp plot.cpp
+    sidebar.cpp stats_view.cpp)
 target_link_libraries(le_app PRIVATE le_sim le_imgui)

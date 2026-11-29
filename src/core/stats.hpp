@@ -20,8 +20,10 @@ struct History{
     int min_discard=10; // smaller species are left out of cell averages when there are many
     int limit=500;
     std::deque<StatsPoint> points;
+    uint64_t version=0; // changes whenever add does
 
     void add(const StatsPoint& point){
+        version++;
         points.push_back(point);
         while(static_cast<int>(points.size())>limit&&!points.empty())
             points.pop_front();

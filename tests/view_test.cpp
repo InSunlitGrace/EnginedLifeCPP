@@ -1,4 +1,6 @@
 #include <doctest/doctest.h>
+#include "app/axis.hpp"
+#include "app/line.hpp"
 #include "app/view.hpp"
 
 using le::app::Point;
@@ -40,4 +42,24 @@ TEST_CASE("dragging moves with the mouse and the grid stays on screen"){
     view.keepOnGrid(10,10);
     CHECK(view.centre.x==0);
     CHECK(view.centre.y==10);
+}
+
+TEST_CASE("graph axes use round steps"){
+    using le::app::Axis;
+    CHECK(Axis::fit(97,5).step==20);
+    CHECK(Axis::fit(97,5).top==100);
+    CHECK(Axis::fit(100,5).top==100);
+    CHECK(Axis::fit(0.9,3).step==doctest::Approx(0.5));
+    CHECK(Axis::fit(0.9,3).top==doctest::Approx(1));
+    CHECK(Axis::fit(0,4).top==doctest::Approx(1));
+    CHECK(Axis::fit(0,5).step==doctest::Approx(0.2));
+    CHECK(Axis::fit(12345,4).step==5000);
+}
+
+TEST_CASE("a stroke covers every square on the way"){
+    const auto points=le::app::line({0,0},{4,-2});
+    REQUIRE(points.size()==4);
+    CHECK(points.back().c==4);
+    CHECK(points.back().r==-2);
+    CHECK(le::app::line({3,3},{3,3}).empty());
 }

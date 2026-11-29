@@ -36,6 +36,10 @@ struct FrameInfo{
     int season=-1; // current season, -1 while seasons have no effect
     int season_ticks_left=0;
     std::string error; // why the simulation stopped, if it failed
+    std::string top_species; // the one with the most members, empty without life
+    int top_population=0;
+    // the samples for the graphs, oldest first. a new copy only when they change
+    std::shared_ptr<const std::vector<StatsPoint>> history;
 };
 
 // which zone map frames carry, if any
@@ -100,6 +104,8 @@ private:
     Overlay overlay_=Overlay::none;
     double measured_rate_=0;
     Clock::time_point next_tick_;
+    std::shared_ptr<const std::vector<StatsPoint>> history_; // copy of the world's
+    uint64_t history_version_=0;
     std::string error_;
     std::vector<uint8_t> row_; // scratch for publish()
     std::vector<uint8_t> zone_row_;

@@ -69,6 +69,50 @@ uint32_t SpeciesRegistry::create(const Anatomy& anatomy,uint64_t tick,Rng& rng){
     return id;
 }
 
+int64_t SpeciesRegistry::find(const std::string& name) const{
+    for(size_t id=0;id<slots_.size();id++){
+        if(used_[id]&&slots_[id].name==name)
+            return static_cast<int64_t>(id);
+    }
+    return -1;
+}
+
+uint32_t SpeciesRegistry::join(const std::string& name,const Anatomy& anatomy,uint64_t tick){
+    const int64_t there=find(name);
+    if(there>=0){
+        addMember(static_cast<uint32_t>(there));
+        return static_cast<uint32_t>(there);
+    }
+    Species species;
+    species.name=name;
+    species.start_tick=tick;
+    species.population=1;
+    species.cumulative_population=1;
+    countCells(species,anatomy);
+    return restore(std::move(species));
+}
+
+bool SpeciesRegistry::rename(const std::string& from,const std::string& to){
+    const int64_t id=find(from);
+    if(id<0||to.empty()||find(to)>=0)
+        return false;
+    slots_[id].name=to;
+    return true;
+}
+
+const Species* SpeciesRegistry::mostPopulous() const{
+    const Species* best=nullptr;
+    for(size_t id=0;id<slots_.size();id++){
+        if(!used_[id])
+            continue;
+        const Species& species=slots_[id];
+        if(species.population>0&&(best==nullptr||species.population>best->population||
+                (species.population==best->population&&species.serial<best->serial)))
+            best=&species;
+    }
+    return best;
+}
+
 uint32_t SpeciesRegistry::restore(Species species){
     const uint32_t id=allocate();
     species.serial=next_serial_++;

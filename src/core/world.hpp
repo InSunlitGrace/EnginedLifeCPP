@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <deque>
+#include <string>
 #include <utility>
 #include <vector>
 #include "core/grid.hpp"
@@ -40,6 +41,11 @@ public:
     // puts a copy of a prototype's body into the world at its position, facing up, as a new species.
     // false if it does not fit
     bool spawn(const Organism& prototype);
+    // like spawn, but joining the living species of this name if there is one
+    bool drop(const Organism& prototype,const std::string& name);
+    // the owner id of the organism closest to this position among the offsets, or kNoOwner
+    uint32_t organismNear(Offset at,const std::vector<Offset>& offsets) const;
+    bool renameSpecies(const std::string& from,const std::string& to){return species_.rename(from,to);}
     // up to count random creatures at random places, replacing nothing
     void spawnRandom(int count);
 
@@ -131,6 +137,8 @@ private:
     void rotFood();
     void trackFood();
     void maybeMeteor();
+    // puts a copy of the prototype into child_ and onto the grid, without a species
+    uint32_t place(const Organism& prototype);
     // moves the organism in child_ into a slot and onto the grid
     uint32_t addChild();
     bool canAddOrganism() const;

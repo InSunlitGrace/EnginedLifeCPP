@@ -3,28 +3,17 @@
 #include <array>
 #include <climits>
 #include <cmath>
-#include <exception>
 #include <utility>
 #include <imgui.h>
 #include "app/palette.hpp"
 #include "app/scale.hpp"
+#include "app/widgets.hpp"
 
 namespace le::app{
 
 namespace{
 
 constexpr float kLabelWidth=200;
-
-void hint(const char* text){
-    if(text!=nullptr&&ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("%s",text);
-}
-
-void note(const char* text){
-    ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s",text);
-    ImGui::PopStyleColor();
-}
 
 // a label on the left and room for a widget on the right
 void label(const char* text,const char* help=nullptr){
@@ -39,19 +28,11 @@ bool section(const char* name,bool open=false){
     return ImGui::CollapsingHeader(name,open?ImGuiTreeNodeFlags_DefaultOpen:0);
 }
 
-ImVec4 colour(uint32_t rgb){
-    return {((rgb>>16)&255)/255.0f,((rgb>>8)&255)/255.0f,(rgb&255)/255.0f,1};
 }
 
-}
-
-Sidebar::Sidebar(Session& session,Controls& controls)
-    :session_(session),controls_(controls),grid_size_{session.cols(),session.rows()},
-    seed_entry_(session.seed()),draft_(session.params){}
-
-bool Sidebar::busy() const{
-    return files_.isOpen()||!question_.empty()||!message_.empty();
-}
+Sidebar::Sidebar(Session& session,Controls& controls,Dialogs& dialogs,Editor& editor)
+    :session_(session),controls_(controls),dialogs_(dialogs),editor_(editor),
+    grid_size_{session.cols(),session.rows()},seed_entry_(session.seed()),draft_(session.params){}
 
 void Sidebar::setSpeed(int speed){
     controls_.speed=speed;
@@ -66,6 +47,7 @@ void Sidebar::setOverlay(Overlay overlay){
 }
 
 void Sidebar::selectTool(Tool tool){
+    controls_.action=WorldAction::brush;
     controls_.tool=tool;
     // show the map being painted
     if(tool==Tool::fertility_up||tool==Tool::fertility_down)
@@ -74,27 +56,8 @@ void Sidebar::selectTool(Tool tool){
         setOverlay(Overlay::mutation);
 }
 
-void Sidebar::ask(std::string question,std::function<void()> action){
-    question_=std::move(question);
-    action_=std::move(action);
-}
-
 void Sidebar::askReset(){
-    ask("Reset the world? The current one will be lost.",[this]{session_.reset();});
-}
-
-void Sidebar::attempt(const std::function<void()>& action){
-    try{
-        action();
-    }
-    catch(const std::exception& error){
-        message_=error.what();
-    }
-}
-
-void Sidebar::choose(Pending purpose,const char* title,bool saving,const char* name){
-    pending_=purpose;
-    files_.open(title,saving,name);
+    dialogs_.ask("Reset the world? The current one will be lost.",[this]{session_.reset();});
 }
 
 bool Sidebar::number(const char* text,int& value,int min,int max,const char* help){
@@ -159,12 +122,13 @@ void Sidebar::draw(const FrameInfo& info,float width,float height){
             tab("Brushes",[&]{brushes();});
             tab("World",[&]{world(info);});
             tab("Evolution",[&]{evolution(info);});
-            tab("About",[&]{about(info);});
+            tab("Stats",[&]{stats_.draw(info);});
+            tab("About",[&]{about();});
             ImGui::EndTabBar();
         }
         ImGui::End();
     }
-    dialogs();
+    stats_.drawWindow(info,width,height);
 }
 
 void Sidebar::simulation(const FrameInfo& info){
@@ -186,7 +150,7 @@ void Sidebar::simulation(const FrameInfo& info){
     hint("Start again from the seed (R)");
     ImGui::SameLine();
     if(ImGui::Button("Clear",{third,0}))
-        ask("Remove all life? The current world will be lost.",[this]{session_.clear();});
+        dialogs_.ask("Remove all life? The current world will be lost.",[this]{session_.clear();});
     ImGui::SameLine();
     if(ImGui::Button("Fit view",{third,0}))
         controls_.fit_view=true;
@@ -206,6 +170,10 @@ void Sidebar::simulation(const FrameInfo& info){
     hint("M");
     ImGui::Checkbox("Draw the world",&controls_.draw_world);
     hint("Turn off to leave more processor time to the simulation (H)");
+    ImGui::SameLine(ImGui::GetContentRegionMax().x-third);
+    if(choice("Editor",editor_.isOpen(),{third,0}))
+        editor_.show();
+    hint("Open the creature editor (X)");
     ImGui::Separator();
 }
 
@@ -215,13 +183,9 @@ void Sidebar::brushes(){
             {"Food (F)",Tool::food},{"Wall (D)",Tool::wall},{"Kill (G)",Tool::kill},{"Drag (S)",Tool::drag}}};
         const float half=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)/2;
         const auto button=[&](const char* name,Tool tool){
-            const bool selected=controls_.tool==tool;
-            if(selected)
-                ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if(ImGui::Button(name,{half,0}))
+            const bool selected=controls_.action==WorldAction::brush&&controls_.tool==tool;
+            if(choice(name,selected,{half,0}))
                 selectTool(tool);
-            if(selected)
-                ImGui::PopStyleColor();
         };
         for(size_t i=0;i<kTools.size();i++){
             if(i%2)
@@ -289,7 +253,7 @@ void Sidebar::world(const FrameInfo& info){
         label("Rows");
         ImGui::InputInt("##rows",&grid_size_[1],10,100);
         if(ImGui::Button("Resize and reset"))
-            ask("Make a new grid? The current world will be lost.",[this]{
+            dialogs_.ask("Make a new grid? The current world will be lost.",[this]{
                 session_.resize(grid_size_[0],grid_size_[1]);
             });
     }
@@ -301,7 +265,7 @@ void Sidebar::world(const FrameInfo& info){
         ImGui::InputInt("##random",&random_organisms_,10,100);
         random_organisms_=std::clamp(random_organisms_,1,100000);
         if(ImGui::Button("Reset with random organisms"))
-            ask("Reset with random organisms? The current world will be lost.",[this]{
+            dialogs_.ask("Reset with random organisms? The current world will be lost.",[this]{
                 session_.resetRandom(random_organisms_);
             });
         if(changed)
@@ -312,7 +276,7 @@ void Sidebar::world(const FrameInfo& info){
         label("Seed","Whole number from 0 to 4294967295");
         ImGui::InputScalar("##seedentry",ImGuiDataType_U32,&seed_entry_);
         if(ImGui::Button("Use seed and reset"))
-            ask("Reset with this seed? The current world will be lost.",[this]{
+            dialogs_.ask("Reset with this seed? The current world will be lost.",[this]{
                 session_.useSeed(seed_entry_);
             });
         ImGui::SameLine();
@@ -334,10 +298,19 @@ void Sidebar::world(const FrameInfo& info){
     }
     if(section("Save and load",true)){
         if(ImGui::Button("Save world"))
-            choose(Pending::save_world,"Save world",true,"world.json");
+            dialogs_.chooseFile("Save world",true,"world.json",[this](const std::string& path){
+                session_.saveWorld(path);
+            });
         ImGui::SameLine();
         if(ImGui::Button("Load world"))
-            choose(Pending::load_world,"Load world",false,"");
+            dialogs_.chooseFile("Load world",false,"",[this](const std::string& path){
+                const LoadReport report=session_.loadWorld(path,load_controls_too_);
+                grid_size_[0]=session_.cols();
+                grid_size_[1]=session_.rows();
+                seed_entry_=session_.seed();
+                for(const auto& line:report.notes())
+                    dialogs_.notify(line);
+            });
         toggle("Load its evolution controls too",load_controls_too_);
     }
 }
@@ -356,10 +329,14 @@ void Sidebar::evolution(const FrameInfo& info){
     }
     ImGui::SameLine();
     if(ImGui::Button("Save"))
-        choose(Pending::save_controls,"Save controls",true,"controls.json");
+        dialogs_.chooseFile("Save controls",true,"controls.json",[this](const std::string& path){
+            session_.saveControls(path);
+        });
     ImGui::SameLine();
     if(ImGui::Button("Load"))
-        choose(Pending::load_controls,"Load controls",false,"");
+        dialogs_.chooseFile("Load controls",false,"",[this](const std::string& path){
+            session_.loadControls(path);
+        });
 
     if(section("Cell rules")){
         const auto rules=[](const char* name){return ImGui::TreeNode(name);};
@@ -507,14 +484,9 @@ void Sidebar::evolution(const FrameInfo& info){
     }
 }
 
-void Sidebar::about(const FrameInfo& info){
+void Sidebar::about(){
     ImGui::TextWrapped("A virtual ecosystem where organisms reproduce, compete and evolve. "
         "Hover over a cell to learn what it does.");
-    ImGui::SeparatorText("Statistics");
-    ImGui::Text("Total population: %zu",info.population);
-    ImGui::Text("Number of species: %d",info.species);
-    ImGui::Text("Largest organism ever: %d cells",info.largest);
-    ImGui::Text("Average mutation rate: %.2f",info.mutability);
     ImGui::SeparatorText("Cells");
     static constexpr std::array<const char*,kCellTypes-1> kCells={
         "Food: organisms eat it to reproduce.",
@@ -548,64 +520,9 @@ void Sidebar::about(const FrameInfo& info){
     note("Space pause, . step, + and - speed, M maximum speed\n"
         "F food, D wall, G kill, S drag\n"
         "A fit view, arrows move, wheel zoom\n"
+        "X editor, Z pick an organism, C drop it\n"
         "H draw the world, Q panel, B clear walls\n"
         "R reset, F11 full screen, Ctrl+Q quit");
-}
-
-void Sidebar::dialogs(){
-    if(const auto path=files_.draw()){
-        attempt([&]{
-            switch(pending_){
-                case Pending::load_world:{
-                    const LoadReport report=session_.loadWorld(*path,load_controls_too_);
-                    grid_size_[0]=session_.cols();
-                    grid_size_[1]=session_.rows();
-                    seed_entry_=session_.seed();
-                    for(const auto& line:report.notes())
-                        message_+=line+"\n";
-                    break;
-                }
-                case Pending::save_world:session_.saveWorld(*path);break;
-                case Pending::load_controls:session_.loadControls(*path);break;
-                case Pending::save_controls:session_.saveControls(*path);break;
-                case Pending::none:break;
-            }
-        });
-        pending_=Pending::none;
-    }
-
-    const ImVec2 screen=ImGui::GetIO().DisplaySize;
-    const auto popup=[&](const char* title){
-        if(!ImGui::IsPopupOpen(title))
-            ImGui::OpenPopup(title);
-        ImGui::SetNextWindowPos({screen.x/2,screen.y/2},ImGuiCond_Always,{0.5f,0.5f});
-        ImGui::SetNextWindowSizeConstraints({scaled(360),0},{std::min(scaled(520),screen.x),screen.y});
-        return ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize);
-    };
-    if(!question_.empty()&&popup("Confirm")){
-        ImGui::TextUnformatted(question_.c_str());
-        const bool yes=ImGui::Button("Yes",{scaled(110),0})||ImGui::IsKeyPressed(ImGuiKey_Enter,false);
-        ImGui::SameLine();
-        const bool no=ImGui::Button("Cancel",{scaled(110),0})||ImGui::IsKeyPressed(ImGuiKey_Escape,false);
-        if(yes||no){
-            const auto action=std::move(action_);
-            question_.clear();
-            ImGui::CloseCurrentPopup();
-            if(yes)
-                attempt(action);
-        }
-        ImGui::EndPopup();
-    }
-    else if(!message_.empty()&&popup("Notice")){
-        ImGui::PushTextWrapPos(std::min(scaled(500),screen.x-20));
-        ImGui::TextUnformatted(message_.c_str());
-        ImGui::PopTextWrapPos();
-        if(ImGui::Button("OK",{scaled(110),0})||ImGui::IsKeyPressed(ImGuiKey_Escape,false)){
-            message_.clear();
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
 }
 
 }
