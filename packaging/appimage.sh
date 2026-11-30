@@ -17,7 +17,7 @@ licences=$dir/usr/share/licenses/enginedlife
 mkdir -p $dir/usr/bin $licences
 cp $build/src/app/le_app $dir/usr/bin/
 strip $dir/usr/bin/le_app
-cp packaging/enginedlife.desktop packaging/enginedlife.svg $dir/
+cp packaging/enginedlife.desktop packaging/enginedlife.png packaging/enginedlife.svg $dir/
 ln -s usr/bin/le_app $dir/AppRun
 
 cp LICENSE packaging/LICENSE.LifeEngine $licences/
