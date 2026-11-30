@@ -19,6 +19,8 @@ The first configure downloads raylib 5.5, Dear ImGui and rlImGui. To build witho
 
 The panel on the right has the brushes, world, seed, save and load, evolution controls and statistics.
 
+The World tab has "Wrap around X" and "Wrap around Y", which join the left and right sides, or the top and bottom. Organisms, eyes and every cell action then reach across those edges. Turning one off kills the organisms lying across that edge. The headless runner takes `--set wrapX=true` and `--set wrapY=true`.
+
 The creature editor (X, or the Editor button) is a floating window. Paint an organism with the left button, erase with the right, and click an eye to turn it. It can copy an organism from the world, drop copies into it, reset the world with it, and save or load organism files.
 
 In the graphs, drag to zoom, double click to see everything again, and click a name to hide its line.

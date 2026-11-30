@@ -176,12 +176,12 @@ void World::loseCell(uint32_t id,int index){
     Organism& org=pool_[id];
     const BodyCell cell=org.anatomy.cells()[index];
     const Offset at=rotate(cell.local(),org.rotation);
-    const int c=org.c+at.c;
-    const int r=org.r+at.r;
+    int c=org.c+at.c;
+    int r=org.r+at.r;
     org.anatomy.removeIndex(index);
     org.lost.push_back(cell);
     // a dead organism owns nothing on the grid
-    if(grid_.inBounds(c,r)&&grid_.owner(grid_.index(c,r))==id){
+    if(grid_.locate(c,r)&&grid_.owner(grid_.index(c,r))==id){
         changeCell(c,r,CellType::empty);
         reindex(id);
     }
@@ -195,9 +195,9 @@ bool World::regrowCell(uint32_t id){
     for(size_t n=0;n<org.lost.size();n++){
         const BodyCell cell=org.lost[n].fresh();
         const Offset at=rotate(cell.local(),org.rotation);
-        const int c=org.c+at.c;
-        const int r=org.r+at.r;
-        if(!grid_.inBounds(c,r))
+        int c=org.c+at.c;
+        int r=org.r+at.r;
+        if(!grid_.locate(c,r))
             continue;
         const CellType there=grid_.type(grid_.index(c,r));
         if(there!=CellType::empty&&there!=CellType::food)
@@ -215,49 +215,82 @@ void World::reindex(uint32_t id){
     const auto& cells=org.anatomy.cells();
     for(size_t i=0;i<cells.size();i++){
         const Offset at=rotate(cells[i].local(),org.rotation);
-        if(!grid_.inBounds(org.c+at.c,org.r+at.r))
+        int c=org.c+at.c,r=org.r+at.r;
+        if(!grid_.locate(c,r))
             continue;
-        const size_t square=grid_.index(org.c+at.c,org.r+at.r);
-        if(grid_.owner(square)==id)
-            grid_.set(square,cells[i].type,id,static_cast<uint16_t>(i));
+        const size_t found=grid_.index(c,r);
+        if(grid_.owner(found)==id)
+            grid_.set(found,cells[i].type,id,static_cast<uint16_t>(i));
     }
 }
 
 void World::draw(uint32_t id){
     const Organism& org=pool_[id];
     const auto& cells=org.anatomy.cells();
-    const size_t middle=centre(org);
-    for(size_t i=0;i<cells.size();i++){
-        const Offset at=rotate(cells[i].local(),org.rotation);
-        grid_.set(middle+grid_.step(at),cells[i].type,id,static_cast<uint16_t>(i));
-    }
+    const auto each=[&](auto&& index){
+        for(size_t i=0;i<cells.size();i++){
+            const Offset at=rotate(cells[i].local(),org.rotation);
+            grid_.set(index(at),cells[i].type,id,static_cast<uint16_t>(i));
+        }
+    };
+    if(grid_.wraps()) [[unlikely]]
+        each([&](Offset at){return grid_.near(org.c+at.c,org.r+at.r);});
+    else
+        each([&,middle=centre(org)](Offset at){return middle+grid_.step(at);});
 }
 
 void World::erase(const Organism& org){
-    const size_t middle=centre(org);
-    for(const auto& cell:org.anatomy.cells())
-        grid_.set(middle+grid_.step(rotate(cell.local(),org.rotation)),CellType::empty);
+    const auto each=[&](auto&& index){
+        for(const auto& cell:org.anatomy.cells())
+            grid_.set(index(rotate(cell.local(),org.rotation)),CellType::empty);
+    };
+    if(grid_.wraps()) [[unlikely]]
+        each([&](Offset at){return grid_.near(org.c+at.c,org.r+at.r);});
+    else
+        each([&,middle=centre(org)](Offset at){return middle+grid_.step(at);});
+}
+
+bool World::tooWide(const Organism& org,Direction rotation) const{
+    if(!grid_.wraps())
+        return false;
+    int left=0,right=0,top=0,bottom=0;
+    bool first=true;
+    for(const auto& cell:org.anatomy.cells()){
+        const Offset at=rotate(cell.local(),rotation);
+        left=first?at.c:std::min(left,at.c);
+        right=first?at.c:std::max(right,at.c);
+        top=first?at.r:std::min(top,at.r);
+        bottom=first?at.r:std::max(bottom,at.r);
+        first=false;
+    }
+    return (grid_.wrapX()&&right-left>=grid_.cols())||(grid_.wrapY()&&bottom-top>=grid_.rows());
 }
 
 bool World::isClear(const Organism& org,uint32_t id,int c,int r,Direction rotation) const{
-    for(const auto& cell:org.anatomy.cells()){
-        const Offset at=rotate(cell.local(),rotation);
-        if(!grid_.inBounds(c+at.c,r+at.r))
+    const auto each=[&](auto&& locate){
+        for(const auto& cell:org.anatomy.cells()){
+            const Offset at=rotate(cell.local(),rotation);
+            int col=c+at.c,row=r+at.r;
+            if(!locate(col,row))
+                return false;
+            const size_t i=grid_.index(col,row);
+            const CellType type=grid_.type(i);
+            if(grid_.owner(i)==id||type==CellType::empty||
+               (!params_.foodBlocksReproduction&&type==CellType::food))
+                continue;
             return false;
-        const size_t i=grid_.index(c+at.c,r+at.r);
-        const CellType type=grid_.type(i);
-        if(grid_.owner(i)==id||type==CellType::empty||
-           (!params_.foodBlocksReproduction&&type==CellType::food))
-            continue;
-        return false;
-    }
-    return true;
+        }
+        return true;
+    };
+    if(grid_.wraps()) [[unlikely]]
+        return !tooWide(org,rotation)&&each([&](int& col,int& row){return grid_.locate(col,row);});
+    return each([&](int& col,int& row){return grid_.inBounds(col,row);});
 }
 
 // the squares between two points on one row or column, excluding the higher end
 bool World::isStraightPath(int c1,int r1,int c2,int r2,uint32_t child,uint32_t parent) const{
     const auto passable=[&](int c,int r){
-        if(!grid_.inBounds(c,r))
+        if(!grid_.locate(c,r))
             return false;
         const size_t i=grid_.index(c,r);
         const CellType type=grid_.type(i);
@@ -289,6 +322,8 @@ bool World::attemptMove(uint32_t id){
     erase(org);
     org.c=c;
     org.r=r;
+    if(grid_.wraps()) [[unlikely]]
+        grid_.locate(org.c,org.r);
     draw(id);
     return true;
 }

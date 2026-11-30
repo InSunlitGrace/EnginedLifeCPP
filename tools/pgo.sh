@@ -15,6 +15,7 @@ $run --seed 36 --cols 150 --rows 150 --ticks 15000
 $run --seed 35 --cols 100 --rows 100 --ticks 12000 --random-orgs 300 --set foodProdProb=25
 $run --seed 32 --cols 100 --rows 100 --ticks 10000 --random-orgs 300 --set foodProdProb=25
 $run --seed 23 --cols 200 --rows 200 --ticks 4000 --types mouth,producer,mover
+$run --seed 36 --cols 100 --rows 100 --ticks 4000 --set wrapX=true --set wrapY=true
 $run --seed 22 --cols 300 --rows 300 --ticks 5000 --no-mutation
 $run --seed 25 --cols 200 --rows 200 --ticks 4000 --zones 1 --walls 2 \
     --set foodDropProb=5 --set foodRotEnabled=true --set seasonsEnabled=true \

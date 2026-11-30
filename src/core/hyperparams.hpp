@@ -49,6 +49,9 @@ struct Hyperparams{
     double removeProb=33;
 
     bool rotationEnabled=true;
+    // leaving one side of the world arrives at the other
+    bool wrapX=false;
+    bool wrapY=false;
 
     bool foodBlocksReproduction=true;
     bool moversCanProduce=false;

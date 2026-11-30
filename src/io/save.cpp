@@ -86,7 +86,7 @@ void eachSetting(P& p,F&& f){
     LE_SETTING(kinRecognition);LE_SETTING(foodRotEnabled);LE_SETTING(foodRotTicks);LE_SETTING(seasonsEnabled);
     LE_SETTING(meteorEnabled);LE_SETTING(meteorInterval);LE_SETTING(meteorRadius);LE_SETTING(fertilityEnabled);
     LE_SETTING(mutationZonesEnabled);LE_SETTING(useGlobalMutability);LE_SETTING(globalMutability);
-    LE_SETTING(addProb);LE_SETTING(changeProb);LE_SETTING(removeProb);LE_SETTING(rotationEnabled);
+    LE_SETTING(addProb);LE_SETTING(changeProb);LE_SETTING(removeProb);LE_SETTING(rotationEnabled);LE_SETTING(wrapX);LE_SETTING(wrapY);
     LE_SETTING(foodBlocksReproduction);LE_SETTING(moversCanProduce);LE_SETTING(instaKill);LE_SETTING(lookRange);
     LE_SETTING(seeThroughSelf);LE_SETTING(foodDropProb);LE_SETTING(extraMoverFoodCost);LE_SETTING(maxOrganisms);
 #undef LE_SETTING
@@ -429,10 +429,11 @@ public:
         for(const Json& item:file.at("organisms")){
             Organism org=loadOrganism(item,report);
             // a living body must be inside the grid
-            bool fits=org.living&&org.anatomy.size()>0;
+            bool fits=org.living&&org.anatomy.size()>0&&!w.tooWide(org,org.rotation);
             for(const auto& cell:org.anatomy.cells()){
                 const Offset at=rotate(cell.local(),org.rotation);
-                fits=fits&&map.inBounds(org.c+at.c,org.r+at.r);
+                int c=org.c+at.c,r=org.r+at.r;
+                fits=fits&&map.locate(c,r);
             }
             if(!fits){
                 report.skipped_organisms++;

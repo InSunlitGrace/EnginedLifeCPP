@@ -49,6 +49,10 @@ public:
     // up to count random creatures at random places, replacing nothing
     void spawnRandom(int count);
 
+    // makes the grid follow the wrap settings. when an axis stops wrapping, organisms lying
+    // across its edge die. tick, spawn and drop do this themselves
+    void applyWrap();
+
     const Grid& grid() const{return grid_;}
     Hyperparams& params(){return params_;}
     const Hyperparams& params() const{return params_;}
@@ -110,7 +114,7 @@ private:
     static constexpr uint32_t kUnplaced=kNoOwner-1;
 
     void changeCell(int c,int r,CellType type,uint32_t owner=kNoOwner,uint16_t cell_idx=0){
-        if(!grid_.inBounds(c,r))
+        if(!grid_.locate(c,r))
             return;
         const size_t i=grid_.index(c,r);
         if(type==CellType::food)
@@ -153,6 +157,12 @@ private:
     void erase(const Organism& org);
     // grid index of an organism's centre. its cells are found with grid_.step
     size_t centre(const Organism& org) const{return grid_.index(org.c,org.r);}
+    // grid index of one of an organism's cells, given its turned offset
+    size_t square(const Organism& org,Offset at) const{
+        return grid_.wraps()?grid_.near(org.c+at.c,org.r+at.r):centre(org)+grid_.step(at);
+    }
+    // true if the body would overlap itself by going all the way round a wrapped axis
+    bool tooWide(const Organism& org,Direction rotation) const;
     bool isClear(const Organism& org,uint32_t id,int c,int r,Direction rotation) const;
     bool isStraightPath(int c1,int r1,int c2,int r2,uint32_t child,uint32_t parent) const;
     bool attemptMove(uint32_t id);

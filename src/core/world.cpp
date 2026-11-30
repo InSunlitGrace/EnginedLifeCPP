@@ -13,6 +13,7 @@ World::World(int cols,int rows,uint32_t seed,Hyperparams params,TypeLists types)
     grid_(cols,rows),params_(std::move(params)),types_(types),rng_(seed){
     if(cols<kMinSize||rows<kMinSize)
         throw std::invalid_argument("the world needs at least 3 columns and 3 rows");
+    grid_.setWrap(params_.wrapX,params_.wrapY);
     food_born_.assign(grid_.size(),0);
     history_.add(sample());
 }
@@ -60,7 +61,60 @@ void World::originOfLife(){
     pool_[id].species=species_.create(pool_[id].anatomy,ticks_,rng_);
 }
 
+void World::applyWrap(){
+    const bool x=params_.wrapX,y=params_.wrapY;
+    if(x==grid_.wrapX()&&y==grid_.wrapY())
+        return;
+    const bool ending_x=grid_.wrapX()&&!x;
+    const bool ending_y=grid_.wrapY()&&!y;
+    if(ending_x||ending_y){
+        // deaths happen while the old edges still apply, so food lands where the bodies were
+        for(const uint32_t id:order_){
+            Organism& org=pool_[id];
+            if(!org.living)
+                continue;
+            bool across=false;
+            // along one axis: moves the centre if the whole body is past one edge
+            const auto check=[&](int& middle,int size,bool column){
+                int low=size,high=-size;
+                bool first=true;
+                for(const auto& cell:org.anatomy.cells()){
+                    const Offset at=rotate(cell.local(),org.rotation);
+                    const int value=middle+(column?at.c:at.r);
+                    low=first?value:std::min(low,value);
+                    high=first?value:std::max(high,value);
+                    first=false;
+                }
+                if(low>=size){
+                    middle-=size;
+                    low-=size;
+                    high-=size;
+                }
+                else if(high<0){
+                    middle+=size;
+                    low+=size;
+                    high+=size;
+                }
+                across=across||low<0||high>=size;
+            };
+            int c=org.c,r=org.r;
+            if(ending_x)
+                check(c,grid_.cols(),true);
+            if(ending_y)
+                check(r,grid_.rows(),false);
+            if(across)
+                die(id);
+            else{
+                org.c=c;
+                org.r=r;
+            }
+        }
+    }
+    grid_.setWrap(x,y);
+}
+
 bool World::spawn(const Organism& prototype){
+    applyWrap();
     if(prototype.anatomy.size()==0||
        !isClear(prototype,kUnplaced,prototype.c,prototype.r,Direction::up))
         return false;
@@ -70,6 +124,7 @@ bool World::spawn(const Organism& prototype){
 }
 
 bool World::drop(const Organism& prototype,const std::string& name){
+    applyWrap();
     // lost cells come back, so they need room too
     Organism complete;
     complete.inherit(prototype);
@@ -93,9 +148,9 @@ uint32_t World::organismNear(Offset at,const std::vector<Offset>& offsets) const
     uint32_t nearest=kNoOwner;
     int best=0;
     for(const Offset offset:offsets){
-        const int c=at.c+offset.c;
-        const int r=at.r+offset.r;
-        if(!grid_.inBounds(c,r))
+        int c=at.c+offset.c;
+        int r=at.r+offset.r;
+        if(!grid_.locate(c,r))
             continue;
         const uint32_t owner=grid_.owner(grid_.index(c,r));
         const int distance=std::abs(offset.c)+std::abs(offset.r);
@@ -126,6 +181,7 @@ uint32_t World::addChild(){
         id=free_.back();
         free_.pop_back();
     }
+    grid_.locate(child_.c,child_.r);
     // swapping keeps both bodies' memory in use
     std::swap(pool_[id],child_);
     const Organism& org=pool_[id];
@@ -141,6 +197,7 @@ bool World::canAddOrganism() const{
 }
 
 void World::tick(){
+    applyWrap();
     // newborns are appended behind this count, so they wait for the next tick
     const size_t count=order_.size();
     dead_.clear();

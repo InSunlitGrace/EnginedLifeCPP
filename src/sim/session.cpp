@@ -36,6 +36,7 @@ void Session::options(World& world) const{
 void Session::apply(){
     runner_.post([params=params,reset=auto_reset,pause=auto_pause,walls=clear_walls_on_reset](World& world){
         world.params()=params;
+        world.applyWrap();
         world.auto_reset=reset;
         world.auto_pause=pause;
         world.clear_walls_on_reset=walls;

@@ -98,8 +98,9 @@ void World::strikeMeteor(int c,int r){
     const auto each=[&](auto&& visit){
         for(int dc=-radius;dc<=radius;dc++){
             for(int dr=-radius;dr<=radius;dr++){
-                if(dc*dc+dr*dr<=radius*radius&&grid_.inBounds(c+dc,r+dr))
-                    visit(grid_.index(c+dc,r+dr));
+                int col=c+dc,row=r+dr;
+                if(dc*dc+dr*dr<=radius*radius&&grid_.locate(col,row))
+                    visit(grid_.index(col,row));
             }
         }
     };
@@ -133,7 +134,7 @@ void World::flattenZone(Zone zone){
 }
 
 void World::adjustZone(Zone zone,int c,int r,double delta){
-    if(!grid_.inBounds(c,r))
+    if(!grid_.locate(c,r))
         return;
     const size_t i=grid_.index(c,r);
     const double value=zone==Zone::fertility?grid_.fertility(i):grid_.mutation(i);

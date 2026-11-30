@@ -257,6 +257,13 @@ void Sidebar::world(const FrameInfo& info){
                 session_.resize(grid_size_[0],grid_size_[1]);
             });
     }
+    if(section("Wrap around",true)){
+        bool changed=toggle("Wrap around X",session_.params.wrapX,"Leaving the left side arrives at the right, and back");
+        changed|=toggle("Wrap around Y",session_.params.wrapY,"Leaving the top arrives at the bottom, and back");
+        note("Turning wrapping off kills the organisms lying across that edge.");
+        if(changed)
+            session_.apply();
+    }
     if(section("Reset options")){
         bool changed=toggle("Reset on total extinction",session_.auto_reset);
         changed|=toggle("Pause on total extinction",session_.auto_pause,"Overrides reset on extinction");

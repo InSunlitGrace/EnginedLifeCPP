@@ -202,3 +202,11 @@ No spaces around = + - * / in code.
 - The app loads nothing from disk at startup; community creations are in `reference/dist/assets` and need an install location and a menu to load them.
 - The file browser starts in the working directory, which a desktop launcher may set to something unhelpful.
 - Release packages must be built without `-march=native`.
+
+### Wrap around (extra, C++ only)
+- Settings `wrapX` and `wrapY`, saved in world and controls files. The JavaScript ignores them.
+- `Grid::locate`, `near` and `beside` apply wrapping. New code that reaches across the grid must use them.
+- A body as wide as a wrapped axis cannot be placed, as it would overlap itself.
+- `World::applyWrap` kills organisms lying across an edge that stops wrapping.
+- Noise walls and zone maps do not tile, so they can show a seam.
+- With both options off, results are unchanged (parity tests pass).

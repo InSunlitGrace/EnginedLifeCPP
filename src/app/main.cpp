@@ -178,10 +178,15 @@ void drawBrush(const View& view,const Controls& controls,Offset at){
 
 // closes the window when it goes out of scope, after everything that draws
 // the organism that a click would drop
-void drawGhost(const View& view,const Design& design,Offset at){
+void drawGhost(const View& view,const Design& design,Offset at,const Hyperparams& params,int cols,int rows){
     const float side=static_cast<float>(view.zoom);
     for(const BodyCell& cell:design.body.anatomy.cells()){
-        const Point corner=view.toScreen({static_cast<double>(at.c+cell.c),static_cast<double>(at.r+cell.r)});
+        int c=at.c+cell.c,r=at.r+cell.r;
+        if(params.wrapX)
+            c=(c%cols+cols)%cols;
+        if(params.wrapY)
+            r=(r%rows+rows)%rows;
+        const Point corner=view.toScreen({static_cast<double>(c),static_cast<double>(r)});
         const uint32_t rgb=kCellColours[typeIndex(cell.type)];
         DrawRectangleRec({static_cast<float>(corner.x),static_cast<float>(corner.y),side,side},
             {static_cast<unsigned char>(rgb>>16),static_cast<unsigned char>(rgb>>8),static_cast<unsigned char>(rgb),150});
@@ -371,7 +376,7 @@ void run(const Options& options){
             renderer.draw(view);
             if(over_grid&&!drag_tool&&square.c>=0&&square.r>=0&&square.c<frame.cols&&square.r<frame.rows){
                 if(controls.action==WorldAction::drop)
-                    drawGhost(view,editor.design(),square);
+                    drawGhost(view,editor.design(),square,session.params,frame.cols,frame.rows);
                 else
                     drawBrush(view,controls,square);
             }

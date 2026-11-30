@@ -115,6 +115,7 @@ int run(const Args& args){
         // settings on the command line win over the file's
         for(const auto& item:settings)
             loadControls(item,world->params());
+        world->applyWrap();
     }
     if(zones){
         NoiseSettings noise;

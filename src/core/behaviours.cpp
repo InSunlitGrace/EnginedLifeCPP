@@ -1,6 +1,6 @@
 // what each cell type does (reference/src/Organism/Cell/BodyCells and Perception/Brain.js)
-// living bodies are always inside the grid, so their direct neighbours are at worst on the border.
-// anything reaching further checks inBounds
+// living bodies are always inside the grid, so their direct neighbours are at worst on the border
+// (or across a wrapped edge, which Grid::beside handles). anything reaching further checks locate
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -16,7 +16,10 @@ bool World::act(uint32_t id,int index){
     // worked out only by the cells that reach into the world
     const auto place=[&]{
         const Offset turned=rotate(cell.local(),org.rotation);
-        return Offset{org.c+turned.c,org.r+turned.r};
+        Offset at{org.c+turned.c,org.r+turned.r};
+        if(grid_.wraps()) [[unlikely]]
+            grid_.locate(at.c,at.r);
+        return at;
     };
     switch(cell.type){
         case CellType::mouth:
@@ -71,7 +74,7 @@ bool World::act(uint32_t id,int index){
 void World::eat(Organism& org,Offset at){
     const size_t center=grid_.index(at.c,at.r);
     for(const Offset o:neighbors(params_.edibleNeighbors)){
-        const size_t i=center+grid_.step(o);
+        const size_t i=grid_.beside(center,at,o);
         if(grid_.type(i)==CellType::food){
             grid_.set(i,CellType::empty);
             org.food_collected++;
@@ -84,7 +87,7 @@ void World::produce(const Organism& org,Offset at){
         return;
     const auto around=neighbors(params_.growableNeighbors);
     const Offset o=around[rng_.below(static_cast<int>(around.size()))];
-    const size_t i=grid_.index(at.c,at.r)+grid_.step(o);
+    const size_t i=grid_.beside(grid_.index(at.c,at.r),at,o);
     if(grid_.type(i)!=CellType::empty)
         return;
     double probability=food_probability_;
@@ -96,22 +99,29 @@ void World::produce(const Organism& org,Offset at){
 
 void World::look(uint32_t id,Offset at,Direction facing){
     Organism& org=pool_[id];
-    const ptrdiff_t step=grid_.step(scalar(facing));
     size_t i=grid_.index(at.c,at.r);
-    for(int distance=1;distance<=params_.lookRange;distance++){
-        i+=step;
-        if(grid_.type(i)==CellType::border)
-            return; // nothing to see outside the world
-        if(grid_.owner(i)==id&&params_.seeThroughSelf)
-            continue;
-        if(grid_.type(i)!=CellType::empty){
-            org.brain.observations.push_back({i,distance,facing});
-            return;
+    const auto walk=[&](auto&& advance){
+        for(int distance=1;distance<=params_.lookRange;distance++){
+            advance(distance);
+            if(grid_.type(i)==CellType::border)
+                return; // nothing to see outside the world
+            if(grid_.owner(i)==id&&params_.seeThroughSelf)
+                continue;
+            if(grid_.type(i)!=CellType::empty){
+                org.brain.observations.push_back({i,distance,facing});
+                return;
+            }
         }
+        // an empty sighting still counts: it wins ties at full range
+        if(params_.lookRange>0)
+            org.brain.observations.push_back({i,params_.lookRange,facing});
+    };
+    if(grid_.wraps()) [[unlikely]]{
+        const Offset ahead=scalar(facing);
+        walk([&](int distance){i=grid_.near(at.c+ahead.c*distance,at.r+ahead.r*distance);});
     }
-    // an empty sighting still counts: it wins ties at full range
-    if(params_.lookRange>0)
-        org.brain.observations.push_back({i,params_.lookRange,facing});
+    else
+        walk([&,step=grid_.step(scalar(facing))](int){i+=step;});
 }
 
 // acts on the nearest sighting. true if the direction changed
@@ -141,7 +151,7 @@ bool World::decide(uint32_t id){
 void World::kill(uint32_t id,Offset at){
     const size_t center=grid_.index(at.c,at.r);
     for(const Offset o:neighbors(params_.killableNeighbors)){
-        const size_t i=center+grid_.step(o);
+        const size_t i=grid_.beside(center,at,o);
         const uint32_t victim=otherAt(i,id);
         if(victim==kNoOwner||grid_.type(i)==CellType::armor||kin(id,victim))
             continue;
@@ -160,9 +170,10 @@ void World::scavenge(Organism& org,Offset at){
     size_t food[std::size(kReach)];
     int found=0;
     for(const Offset o:kReach){
-        if(!grid_.inBounds(at.c+o.c,at.r+o.r))
+        int c=at.c+o.c,r=at.r+o.r;
+        if(!grid_.locate(c,r))
             continue;
-        const size_t i=grid_.index(at.c+o.c,at.r+o.r);
+        const size_t i=grid_.index(c,r);
         if(grid_.type(i)==CellType::food)
             food[found++]=i;
     }
@@ -175,7 +186,7 @@ void World::scavenge(Organism& org,Offset at){
 bool World::steal(uint32_t id,Offset at){
     const size_t center=grid_.index(at.c,at.r);
     for(const Offset o:kAdjacent){
-        const size_t i=center+grid_.step(o);
+        const size_t i=grid_.beside(center,at,o);
         const uint32_t victim=otherAt(i,id);
         if(victim==kNoOwner||grid_.type(i)==CellType::armor||grid_.type(i)==CellType::killer||kin(id,victim))
             continue;
@@ -195,7 +206,7 @@ bool World::steal(uint32_t id,Offset at){
 void World::transport(uint32_t id,Offset at){
     const size_t center=grid_.index(at.c,at.r);
     for(const Offset o:kAdjacent){
-        const uint32_t other=otherAt(center+grid_.step(o),id);
+        const uint32_t other=otherAt(grid_.beside(center,at,o),id);
         if(other!=kNoOwner&&share(id,other))
             return;
     }
@@ -242,7 +253,7 @@ bool World::share(uint32_t id,uint32_t other){
 bool World::drill(uint32_t id,int index,Offset at){
     const size_t center=grid_.index(at.c,at.r);
     for(const Offset o:kAdjacent){
-        const size_t i=center+grid_.step(o);
+        const size_t i=grid_.beside(center,at,o);
         if(grid_.type(i)!=CellType::armor)
             continue;
         const uint32_t victim=otherAt(i,id);
@@ -270,9 +281,12 @@ bool World::drill(uint32_t id,int index,Offset at){
 
 void World::explode(uint32_t id,Offset at){
     const int range=params_.kamikazeRange;
-    for(int c=at.c-range;c<=at.c+range;c++){
-        for(int r=at.r-range;r<=at.r+range;r++){
-            if(!grid_.inBounds(c,r))
+    const auto [left,right]=Grid::reach(at.c,range,grid_.cols(),grid_.wrapX());
+    const auto [top,bottom]=Grid::reach(at.r,range,grid_.rows(),grid_.wrapY());
+    for(int x=left;x<=right;x++){
+        for(int y=top;y<=bottom;y++){
+            int c=x,r=y;
+            if(!grid_.locate(c,r))
                 continue;
             const size_t i=grid_.index(c,r);
             const uint32_t victim=otherAt(i,id);
@@ -284,9 +298,12 @@ void World::explode(uint32_t id,Offset at){
 
 void World::destroyFood(Offset at){
     const int range=params_.kamikazeRange;
-    for(int c=at.c-range;c<=at.c+range;c++){
-        for(int r=at.r-range;r<=at.r+range;r++){
-            if(grid_.inBounds(c,r)&&grid_.type(grid_.index(c,r))==CellType::food)
+    const auto [left,right]=Grid::reach(at.c,range,grid_.cols(),grid_.wrapX());
+    const auto [top,bottom]=Grid::reach(at.r,range,grid_.rows(),grid_.wrapY());
+    for(int x=left;x<=right;x++){
+        for(int y=top;y<=bottom;y++){
+            int c=x,r=y;
+            if(grid_.locate(c,r)&&grid_.type(grid_.index(c,r))==CellType::food)
                 grid_.set(grid_.index(c,r),CellType::empty);
         }
     }

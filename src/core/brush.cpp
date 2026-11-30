@@ -24,9 +24,10 @@ void paint(World& world,Tool tool,bool erase,int c,int r,const Brush& brush,Rng&
     if(zone&&erase)
         return;
     for(const Offset at:brush.offsets()){
-        const int col=c+at.c;
-        const int row=r+at.r;
-        if(!world.grid().inBounds(col,row))
+        int col=c+at.c;
+        int row=r+at.r;
+        // a brush centred on the grid carries on across wrapped edges
+        if(world.grid().inBounds(c,r)?!world.grid().locate(col,row):!world.grid().inBounds(col,row))
             continue;
         switch(tool){
             case Tool::fertility_up:world.adjustZone(Zone::fertility,col,row,0.1*strength);continue;
