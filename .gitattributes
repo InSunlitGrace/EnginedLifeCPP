@@ -1,0 +1,7 @@
+/tests          export-ignore
+/tools/jsref    export-ignore
+/reference      export-ignore
+/docs           export-ignore
+/PORT_PLAN.md   export-ignore
+/.gitignore     export-ignore
+/.gitattributes export-ignore

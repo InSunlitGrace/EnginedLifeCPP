@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=EnginedLife
+Comment=Evolution simulator
+Exec=le_app
+Icon=enginedlife
+Categories=Science;Education;
+Terminal=false

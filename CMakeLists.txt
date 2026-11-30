@@ -64,7 +64,7 @@ if(LE_APP)
     add_subdirectory(src/app)
 endif()
 
-if(LE_TESTS)
+if(LE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
     enable_testing()
     add_subdirectory(tests)
 endif()
