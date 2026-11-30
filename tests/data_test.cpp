@@ -87,20 +87,3 @@ TEST_CASE("unusable files are rejected"){
     CHECK_THROWS(le::loadWorld(Json::parse(R"({"grid":{"cols":1,"rows":1,"food":[],"walls":[]},"organisms":[]})"),{},1,true,report));
 }
 
-TEST_CASE("community creations load"){
-    const std::filesystem::path folder=LE_REFERENCE_ASSETS "/organisms";
-    int loaded=0;
-    for(const auto& entry:std::filesystem::directory_iterator(folder)){
-        if(entry.path().filename()=="_list.json")
-            continue;
-        CAPTURE(entry.path().string());
-        le::LoadReport report;
-        const le::Organism org=le::loadOrganism(le::readJson(entry.path().string()),report);
-        CHECK(org.anatomy.size()>0);
-        le::LoadReport again;
-        const Json saved=le::saveOrganism(org);
-        CHECK(le::saveOrganism(le::loadOrganism(saved,again))==saved);
-        loaded++;
-    }
-    CHECK(loaded>10);
-}

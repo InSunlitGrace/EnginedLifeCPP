@@ -5,7 +5,7 @@ C++ port of [The Life Engine](https://github.com/MaxRobinsonTheGreat/LifeEngine)
 Licensed under GPL-3.0, see LICENSE.
 
 ## Build (Ubuntu)
-    sudo apt install build-essential cmake ninja-build git doctest-dev nlohmann-json3-dev nodejs \
+    sudo apt install build-essential cmake ninja-build git doctest-dev nlohmann-json3-dev \
         libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
     cmake --preset release
     cmake --build --preset release
@@ -15,7 +15,6 @@ The first configure downloads raylib 5.5, Dear ImGui and rlImGui. To build witho
 
 ## Run
     build/release/src/app/le_app
-    build/release/src/app/le_app --load reference/dist/assets/worlds/ComputerZoo.json --speed max
 
 The panel on the right has the brushes, world, seed, save and load, evolution controls and statistics.
 
